@@ -1,0 +1,100 @@
+# 🎴 Lotería familiar
+
+Lotería mexicana para jugar en reuniones: **la tele es el cantor** (enseña la carta en grande y la canta en voz alta con su verso) y **cada celular es una tabla** (se tocan las cartas para ponerles frijolito y se grita "¡Lotería!" con el botón). El servidor revisa que la lotería sea de verdad.
+
+- Hasta 40 jugadores por sala (con 10 va sobrado).
+- Formas de ganar: tabla llena, línea (fila, columna o diagonal), cuatro esquinas, centro, o cualquiera de esas.
+- Velocidad ajustable (3, 5 o 7 segundos por carta), pausa y "siguiente carta".
+- Modo fácil: en el celular brillan las cartas que ya salieron (bueno para niños y abuelos).
+- Si alguien grita lotería sin tenerla, la tele lo anuncia 😄.
+- Si se bloquea o recarga un celular, el jugador regresa con su misma tabla.
+- Si la tele se desconecta, el juego se pausa solo y sigue cuando la tele regresa.
+- Control remoto opcional desde un celular, para no andar con el control de la tele.
+
+## Requisitos
+
+- Node.js 18 o más nuevo.
+- Que los celulares puedan abrir la dirección del servidor (en el mismo Wi-Fi, o por internet si tu servidor es público).
+
+## Instalar y arrancar
+
+```bash
+npm install
+npm start
+```
+
+Por defecto escucha en el puerto 3000. Puedes cambiarlo:
+
+```bash
+PORT=8080 npm start
+```
+
+### URL pública (importante si usas dominio o proxy)
+
+El código QR que sale en la tele se arma con la dirección en la que abriste la tele. Si la abres como `localhost`, los celulares no podrán entrar. Arranca indicando la dirección real:
+
+```bash
+PUBLIC_URL=https://loteria.midominio.com npm start
+```
+
+En red local también sirve, por ejemplo `PUBLIC_URL=http://192.168.1.50:3000`.
+
+### Con Docker Compose (sin instalar Node)
+
+1. Copia `.env.ejemplo` como `.env` y pon tu `PUBLIC_URL` (y el puerto, si 3000 está ocupado).
+2. Arranca:
+
+```bash
+docker compose up -d
+```
+
+La primera vez tarda un poco porque instala las dependencias dentro del contenedor.
+
+- Ver qué pasa: `docker compose logs -f`
+- Si cambiaste algo (por ejemplo `public/cards.js` o `.env`): `docker compose up -d --force-recreate`
+- Apagar: `docker compose down` (con `docker compose down -v` borras también las dependencias guardadas)
+
+Se queda corriendo y arranca solo cuando reinicias la máquina (`restart: unless-stopped`).
+
+### Detrás de Nginx
+
+El juego usa WebSockets, así que el proxy debe dejarlos pasar:
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:3000;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Host $host;
+    proxy_read_timeout 3600s;
+}
+```
+
+Para dejarlo corriendo, puedes usar `pm2 start server.js --name loteria` o un servicio de systemd.
+
+## Cómo se juega
+
+1. **En la tele** abre `https://tu-servidor/tv.html`. Puede ser el navegador de la Smart TV o una laptop conectada por HDMI (lo más confiable para que se escuche la voz).
+2. **Cada jugador** escanea el código QR con su celular, escribe su nombre y le sale su tabla. Antes de empezar puede tocar "Cambiar de tabla".
+3. Elige en la tele cómo se gana y la velocidad, y dale **¡Empezar!**
+4. Cuando cantan una carta que tienes, tócala para ponerle frijolito. Si te equivocas, tócala otra vez para quitarlo.
+5. Cuando completes la figura, el botón **¡LOTERÍA!** empieza a latir: ¡apriétalo!
+6. Al final puedes jugar otra ronda con las mismas tablas o con tablas nuevas. La tele lleva el marcador de quién va ganando.
+
+Atajos en la tele (con teclado): **espacio** para pausar o seguir, **flecha derecha** para la siguiente carta.
+
+## Consejos
+
+- **La voz**: la tele usa la voz en español del navegador. Funciona bien en Chrome y Edge en computadora. Algunos navegadores de Smart TV no tienen voz; ahí conviene usar una laptop conectada a la tele. Si la tele se recarga en medio del juego, aparece un botón "🔊 Activar la voz".
+- **Pantalla del celular**: el juego intenta evitar que la pantalla se apague. Si alguien se sale y vuelve a entrar, conserva su tabla.
+- **"Nueva sala"** en la tele crea un código nuevo (los jugadores tienen que volver a entrar).
+- Las salas que nadie usa se borran solas después de 12 horas. Si reinicias el servidor, se pierden las salas abiertas.
+
+## Archivos
+
+- `server.js`: servidor (Express + Socket.IO); aquí viven las reglas y la baraja.
+- `public/tv.html`: pantalla de la tele (cantor).
+- `public/index.html`: tabla del jugador en el celular.
+- `public/control.html`: control remoto para quien maneja el juego.
+- `public/cards.js`: las 54 cartas con sus versos. Puedes cambiar los dibujos (emojis), los colores o los versos aquí.
