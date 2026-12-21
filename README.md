@@ -13,7 +13,7 @@ Lotería mexicana para jugar en reuniones: **la tele es el cantor** (enseña la 
 
 ## Requisitos
 
-- Node.js 18 o más nuevo.
+- Node.js 24 o más nuevo.
 - Que los celulares puedan abrir la dirección del servidor (en el mismo Wi-Fi, o por internet si tu servidor es público).
 
 ## Instalar y arrancar
@@ -39,39 +39,65 @@ PUBLIC_URL=https://loteria.midominio.com npm start
 
 En red local también sirve, por ejemplo `PUBLIC_URL=http://192.168.1.50:3000`.
 
-### Con Docker Compose (sin instalar Node)
+### En un VPS con Docker y Nginx Proxy Manager
 
-1. Copia `.env.ejemplo` como `.env` y pon tu `PUBLIC_URL` (y el puerto, si 3000 está ocupado).
-2. Arranca:
+Se asume que Nginx Proxy Manager (NPM) corre en Docker en el mismo host y que el DNS del dominio apunta al VPS. La lotería no publica puertos en el host: solo NPM le llega, por una red privada.
+
+**1. Conecta los dos servicios.** Crea una vez la red compartida:
+
+```sh
+docker network create loteria_proxy
+```
+
+En el Compose **de NPM**, agrega la red al servicio del proxy sin quitar las que ya tiene (si el servicio se llama `app`):
+
+```yaml
+services:
+  app:
+    networks:
+      - default
+      - loteria_proxy
+networks:
+  loteria_proxy:
+    external: true
+```
+
+Desde la carpeta de NPM ejecuta `docker compose up -d` (puede cortar el proxy unos segundos).
+
+**2. Construye la lotería.** En la carpeta del proyecto:
+
+```sh
+cp -n .env.ejemplo .env   # y pon tu dominio real en PUBLIC_URL
+docker compose config --quiet
+docker compose up -d --build
+docker compose ps
+docker compose logs --tail=50 loteria
+```
+
+La imagen corre como usuario sin privilegios, con el sistema de archivos de solo lectura y un healthcheck. Si cambias algo (por ejemplo `public/cards.js`), vuelve a ejecutar `docker compose up -d --build`.
+
+**3. Crea el Proxy Host en NPM.**
+
+| Campo | Valor |
+| --- | --- |
+| Domain Names | El dominio de PUBLIC_URL sin https:// |
+| Scheme | http |
+| Forward Hostname / IP | loteria |
+| Forward Port | 3000 |
+| Websockets Support | Activado (sin esto el juego va lento) |
+| Block Common Exploits | Activado |
+| SSL | Let's Encrypt con Force SSL, HTTP/2 y HSTS |
+
+El servidor confía en la IP que manda el proxy (`TRUST_PROXY=1`) para limitar intentos: 10 salas nuevas por hora y 30 códigos o llaves equivocados cada 10 minutos por IP. Si corres el servidor sin proxy, no pongas `TRUST_PROXY`. Si recibes un 502, revisa la red compartida y el puerto.
+
+### Pruebas
 
 ```bash
-docker compose up -d
+npm install
+node --test
 ```
 
-La primera vez tarda un poco porque instala las dependencias dentro del contenedor.
-
-- Ver qué pasa: `docker compose logs -f`
-- Si cambiaste algo (por ejemplo `public/cards.js` o `.env`): `docker compose up -d --force-recreate`
-- Apagar: `docker compose down` (con `docker compose down -v` borras también las dependencias guardadas)
-
-Se queda corriendo y arranca solo cuando reinicias la máquina (`restart: unless-stopped`).
-
-### Detrás de Nginx
-
-El juego usa WebSockets, así que el proxy debe dejarlos pasar:
-
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:3000;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Host $host;
-    proxy_read_timeout 3600s;
-}
-```
-
-Para dejarlo corriendo, puedes usar `pm2 start server.js --name loteria` o un servicio de systemd.
+Sin Node instalado: `docker run --rm -v "$PWD":/app -v loteria_test_nm:/app/node_modules -w /app node:24-alpine sh -c "npm install && node --test"`.
 
 ## Cómo se juega
 
@@ -89,7 +115,7 @@ Atajos en la tele (con teclado): **espacio** para pausar o seguir, **flecha dere
 - **La voz**: la tele usa la voz en español del navegador. Funciona bien en Chrome y Edge en computadora. Algunos navegadores de Smart TV no tienen voz; ahí conviene usar una laptop conectada a la tele. Si la tele se recarga en medio del juego, aparece un botón "🔊 Activar la voz".
 - **Pantalla del celular**: el juego intenta evitar que la pantalla se apague. Si alguien se sale y vuelve a entrar, conserva su tabla.
 - **"Nueva sala"** en la tele crea un código nuevo (los jugadores tienen que volver a entrar).
-- Las salas que nadie usa se borran solas después de 12 horas. Si reinicias el servidor, se pierden las salas abiertas.
+- Las salas que nadie usa se borran solas después de 12 horas. Si reinicias el servidor o reconstruyes la imagen, se pierden las salas abiertas.
 
 ## Archivos
 

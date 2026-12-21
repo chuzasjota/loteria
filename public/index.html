@@ -139,16 +139,16 @@
 
   const socket = io();
   let me = null, state = null, joined = false, lastN = -1, lastStatus = null;
-  const pidKey = () => 'loteria-pid-' + code;
+  const tokenKey = () => 'loteria-token-' + code;
 
   function join(auto) {
     const name = $('nameIn').value.trim();
     code = ($('codeIn').value || code).trim().toUpperCase();
-    let playerId = null;
-    try { playerId = localStorage.getItem(pidKey()); } catch {}
-    if (!auto && !name && !playerId) { $('err').textContent = 'Escribe tu nombre 🙂'; return; }
+    let token = null;
+    try { token = localStorage.getItem(tokenKey()); } catch {}
+    if (!auto && !name && !token) { $('err').textContent = 'Escribe tu nombre 🙂'; return; }
     if (!code) { $('err').textContent = 'Falta el código de la sala.'; $('codeBox').classList.remove('hidden'); return; }
-    socket.emit('player:join', { code, name, playerId }, (res) => {
+    socket.emit('player:join', { code, name, token }, (res) => {
       if (!res.ok) {
         if (auto) {
           if (joined) {
@@ -161,7 +161,7 @@
         }
         $('err').textContent = res.error; $('codeBox').classList.remove('hidden'); return;
       }
-      try { localStorage.setItem(pidKey(), res.playerId); localStorage.setItem('loteria-name', res.me.name); } catch {}
+      try { localStorage.setItem(tokenKey(), res.token); localStorage.setItem('loteria-name', res.me.name); } catch {}
       joined = true;
       history.replaceState(null, '', '?sala=' + code);
       $('join').classList.add('hidden');
@@ -176,19 +176,19 @@
   socket.on('connect', () => {
     $('banner').classList.add('hidden');
     // Si ya estabas en esta sala, vuelves directo con tu misma tabla.
-    let pid = null; try { pid = code && localStorage.getItem(pidKey()); } catch {}
-    if (joined || pid) join(true);
+    let token = null; try { token = code && localStorage.getItem(tokenKey()); } catch {}
+    if (joined || token) join(true);
   });
   socket.on('disconnect', () => { if (joined) $('banner').classList.remove('hidden'); });
   socket.on('state', render);
   socket.on('me', (m) => { me = m; drawTabla(); });
   socket.on('room:closed', () => {
-    try { localStorage.removeItem(pidKey()); } catch {}
+    try { localStorage.removeItem(tokenKey()); } catch {}
     location.replace('/?cerrada=1');
   });
   if (params.has('cerrada')) $('err').textContent = 'El anfitrión cerró la sala.';
   socket.on('kicked', () => {
-    try { localStorage.removeItem(pidKey()); } catch {}
+    try { localStorage.removeItem(tokenKey()); } catch {}
     joined = false; me = null;
     $('play').classList.add('hidden'); $('join').classList.remove('hidden');
     $('err').textContent = 'Te sacaron de la sala.';

@@ -258,6 +258,7 @@
   const save = (v) => { try { localStorage.setItem('loteria-host', JSON.stringify(v)); } catch {} };
 
   function onHosted(res) {
+    if (!res.ok) { toast(res.error || 'No se pudo crear la sala.', 8000); return; }
     hostKey = res.hostKey;
     save({ code: res.code, hostKey: res.hostKey });
     const join = `${base}/?sala=${res.code}`;

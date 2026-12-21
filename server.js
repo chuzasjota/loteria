@@ -13,13 +13,42 @@ const { CARDS } = require('./public/cards.js');
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS) || 40;
+const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 300;
+// Detrás de un proxy (Nginx Proxy Manager) la IP real llega en X-Forwarded-For.
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const ROOM_TTL_MS = 12 * 60 * 60 * 1000;
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
 
-app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    // El enlace del control remoto lleva la llave del anfitrión.
+    'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src https://fonts.gstatic.com",
+      "img-src 'self' data:",
+      "connect-src 'self'",
+      "object-src 'none'",
+      "base-uri 'none'",
+      "frame-ancestors 'none'",
+    ].join('; '),
+  });
+  next();
+});
+app.use(express.static(path.join(__dirname, 'public'), {
+  extensions: ['html'],
+  setHeaders: (res, file) => {
+    if (/\.(jpg|png)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
+  },
+}));
 app.get('/api/config', (req, res) => res.json({ publicUrl: PUBLIC_URL }));
 app.get('/qr.svg', async (req, res) => {
   const data = String(req.query.data || '').slice(0, 400);
@@ -49,6 +78,38 @@ function shuffle(a) {
 }
 const newTabla = () => shuffle(CARDS.map((c) => c.id)).slice(0, 16);
 const newId = () => crypto.randomBytes(9).toString('hex');
+const newToken = () => crypto.randomBytes(18).toString('base64url');
+
+function sameSecret(a, b) {
+  const x = Buffer.from(String(a ?? '')), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+function clientIp(socket) {
+  const fwd = TRUST_PROXY && socket.handshake.headers['x-forwarded-for'];
+  // El proxy agrega la IP real al final; lo anterior lo puede inventar el cliente.
+  return fwd ? fwd.split(',').pop().trim() : socket.handshake.address;
+}
+
+// Límites de uso: cuenta eventos por clave dentro de una ventana fija.
+const hits = new Map();
+function limited(key, limit) {
+  const h = hits.get(key);
+  return !!h && Date.now() < h.reset && h.count >= limit;
+}
+function hit(key, windowMs) {
+  const now = Date.now();
+  let h = hits.get(key);
+  if (!h || now >= h.reset) hits.set(key, (h = { count: 0, reset: now + windowMs }));
+  h.count++;
+}
+function allow(key, limit, windowMs) {
+  if (limited(key, limit)) return false;
+  hit(key, windowMs);
+  return true;
+}
+const MIN = 60 * 1000;
+const TOO_MANY = 'Demasiados intentos. Espera unos minutos.';
 
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -184,6 +245,7 @@ function winningPattern(room, player) {
 // ---------- Sockets ----------
 io.on('connection', (socket) => {
   const ack = (fn, v) => typeof fn === 'function' && fn(v);
+  const ip = clientIp(socket);
 
   const hostRoom = () => {
     const d = socket.data;
@@ -197,7 +259,41 @@ io.on('connection', (socket) => {
     return player ? { room, player } : null;
   };
 
+  // Saca al socket de la sala y el rol que tenía antes (al desconectarse o al cambiar de sala).
+  function leave() {
+    const d = socket.data || {};
+    socket.data = {};
+    const room = rooms.get(d.code);
+    if (!room) return;
+    socket.leave(`room:${room.code}`);
+    if (d.role === 'host') {
+      socket.leave(`host:${room.code}`);
+      room.hostSockets.delete(socket.id);
+      if (room.nextRoundAt && !room.hostSockets.size) {
+        updateNextRound(room);
+        broadcast(room);
+      }
+      if (room.hostSockets.size === 0 && room.status === 'playing') {
+        // Sin tele no hay cantor: se pausa solo y sigue cuando la tele regrese.
+        clearTimer(room);
+        room.status = 'paused';
+        room.autoPaused = true;
+        broadcast(room);
+      }
+    } else if (d.role === 'player') {
+      socket.leave(`p:${d.playerId}`);
+      const p = room.players.get(d.playerId);
+      if (p) {
+        p.sockets.delete(socket.id);
+        updateNextRound(room);
+        broadcastSoon(room);
+      }
+    }
+  }
+
   function attachHost(room) {
+    const d = socket.data;
+    if (d?.role !== 'host' || d.code !== room.code) leave();
     socket.data = { role: 'host', code: room.code };
     room.hostSockets.add(socket.id);
     updateNextRound(room);
@@ -213,14 +309,20 @@ io.on('connection', (socket) => {
 
   // --- Anfitrión (TV o control remoto) ---
   socket.on('host:create', (_, cb) => {
+    if (rooms.size >= MAX_ROOMS) return ack(cb, { ok: false, error: 'El servidor está lleno. Intenta más tarde.' });
+    if (!allow(`create:${ip}`, 10, 60 * MIN)) return ack(cb, { ok: false, error: TOO_MANY });
     const room = createRoom();
     attachHost(room);
     ack(cb, { ok: true, code: room.code, hostKey: room.hostKey, state: publicState(room) });
   });
 
   socket.on('host:attach', (msg, cb) => {
+    if (limited(`fail:${ip}`, 30)) return ack(cb, { ok: false, error: TOO_MANY });
     const room = rooms.get(String(msg?.code || '').toUpperCase());
-    if (!room || room.hostKey !== msg?.hostKey) return ack(cb, { ok: false });
+    if (!room || !sameSecret(msg?.hostKey, room.hostKey)) {
+      hit(`fail:${ip}`, 10 * MIN);
+      return ack(cb, { ok: false });
+    }
     attachHost(room);
     ack(cb, { ok: true, code: room.code, hostKey: room.hostKey, state: publicState(room) });
     broadcast(room);
@@ -300,6 +402,13 @@ io.on('connection', (socket) => {
     const p = room && room.players.get(msg?.playerId);
     if (!p) return;
     io.to(`p:${p.id}`).emit('kicked');
+    for (const sid of p.sockets) {
+      const s = io.sockets.sockets.get(sid);
+      if (!s) continue;
+      s.leave(`room:${room.code}`);
+      s.leave(`p:${p.id}`);
+      s.data = {};
+    }
     room.players.delete(p.id);
     updateNextRound(room);
     broadcast(room);
@@ -307,11 +416,16 @@ io.on('connection', (socket) => {
 
   // --- Jugadores ---
   socket.on('player:join', (msg, cb) => {
+    if (limited(`fail:${ip}`, 30)) return ack(cb, { ok: false, error: TOO_MANY });
     const code = String(msg?.code || '').toUpperCase().trim();
     const room = rooms.get(code);
-    if (!room) return ack(cb, { ok: false, error: 'No existe esa sala. Revisa el código que aparece en la tele.' });
+    if (!room) {
+      hit(`fail:${ip}`, 10 * MIN);
+      return ack(cb, { ok: false, error: 'No existe esa sala. Revisa el código que aparece en la tele.' });
+    }
 
-    let player = msg?.playerId ? room.players.get(msg.playerId) : null;
+    // El token es secreto; el id de jugador es público y no sirve para entrar.
+    let player = msg?.token ? [...room.players.values()].find((p) => sameSecret(msg.token, p.token)) : null;
     if (!player) {
       let name = cleanName(msg?.name);
       if (!name) return ack(cb, { ok: false, error: 'Escribe tu nombre.' });
@@ -320,17 +434,19 @@ io.on('connection', (socket) => {
       let n = 2;
       const base = name;
       while (taken.has(name.toLowerCase())) name = `${base} ${n++}`;
-      player = { id: newId(), name, tabla: newTabla(), marks: new Set(), wins: 0, sockets: new Set() };
+      player = { id: newId(), token: newToken(), name, tabla: newTabla(), marks: new Set(), wins: 0, sockets: new Set() };
       room.players.set(player.id, player);
     }
 
+    const d = socket.data;
+    if (d?.role !== 'player' || d.code !== code || d.playerId !== player.id) leave();
     socket.data = { role: 'player', code, playerId: player.id };
     player.sockets.add(socket.id);
     updateNextRound(room);
     socket.join(`room:${code}`);
     socket.join(`p:${player.id}`);
     room.lastActivity = Date.now();
-    ack(cb, { ok: true, playerId: player.id, me: meState(player), state: publicState(room) });
+    ack(cb, { ok: true, token: player.token, me: meState(player), state: publicState(room) });
     broadcast(room);
   });
 
@@ -379,6 +495,7 @@ io.on('connection', (socket) => {
     if (!ctx) return ack(cb, { ok: false });
     const { room, player } = ctx;
     if (!['playing', 'paused'].includes(room.status)) return ack(cb, { ok: false, reason: 'no-game' });
+    if (!allow(`claim:${player.id}`, 1, 2000)) return ack(cb, { ok: false, reason: 'wait' });
     const pattern = winningPattern(room, player);
     if (!pattern) {
       ack(cb, { ok: false, reason: 'bad' });
@@ -396,32 +513,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('disconnect', () => {
-    const d = socket.data || {};
-    const room = rooms.get(d.code);
-    if (!room) return;
-    if (d.role === 'host') {
-      room.hostSockets.delete(socket.id);
-      if (room.nextRoundAt && !room.hostSockets.size) {
-        updateNextRound(room);
-        broadcast(room);
-      }
-      if (room.hostSockets.size === 0 && room.status === 'playing') {
-        // Sin tele no hay cantor: se pausa solo y sigue cuando la tele regrese.
-        clearTimer(room);
-        room.status = 'paused';
-        room.autoPaused = true;
-        broadcast(room);
-      }
-    } else if (d.role === 'player') {
-      const p = room.players.get(d.playerId);
-      if (p) {
-        p.sockets.delete(socket.id);
-        updateNextRound(room);
-        broadcastSoon(room);
-      }
-    }
-  });
+  socket.on('disconnect', leave);
 });
 
 // Limpia salas abandonadas.
@@ -434,6 +526,7 @@ setInterval(() => {
       rooms.delete(code);
     }
   }
+  for (const [key, h] of hits) if (now >= h.reset) hits.delete(key);
 }, 30 * 60 * 1000).unref();
 
 server.listen(PORT, () => {
