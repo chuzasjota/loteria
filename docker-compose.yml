@@ -5,6 +5,12 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:?Define PUBLIC_URL en .env con tu dominio HTTPS}
       TRUST_PROXY: "1"
       MAX_ROOMS: ${MAX_ROOMS:-300}
+      # Que Node libere memoria antes de chocar con mem_limit.
+      NODE_OPTIONS: --max-old-space-size=192
+    # Si algo sale mal, la lotería no se lleva consigo al proxy ni al resto del VPS.
+    mem_limit: 256m
+    cpus: 1.0
+    pids_limit: 100
     networks:
       - loteria_proxy
     read_only: true

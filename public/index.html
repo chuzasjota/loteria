@@ -125,7 +125,7 @@
 <script src="/socket.io/socket.io.js"></script>
 <script src="cards.js"></script>
 <script src="rules.js"></script>
-<script src="common.js?v=choices"></script>
+<script src="common.js?v=webp"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -137,7 +137,7 @@
   if (code) { $('codeIn').value = code; $('codeBox').classList.add('hidden'); }
   try { $('nameIn').value = localStorage.getItem('loteria-name') || ''; } catch {}
 
-  const socket = io();
+  const socket = io({ transports: ['websocket'] });
   let me = null, state = null, joined = false, lastN = -1, lastStatus = null;
   const tokenKey = () => 'loteria-token-' + code;
 

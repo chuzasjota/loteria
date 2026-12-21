@@ -14,15 +14,19 @@ const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS) || 40;
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 300;
+// Una familia entera comparte la IP del Wi-Fi de la casa.
+const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 100;
 // Detrás de un proxy (Nginx Proxy Manager) la IP real llega en X-Forwarded-For.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const ROOM_TTL_MS = 12 * 60 * 60 * 1000;
 
 const app = express();
 const server = http.createServer(app);
-const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
+// Los mensajes del juego pesan unos cuantos bytes; no hace falta aceptar el MB por defecto.
+const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000, maxHttpBufferSize: 4096 });
 
 app.disable('x-powered-by');
+app.set('trust proxy', TRUST_PROXY ? 1 : false);
 app.use((req, res, next) => {
   res.set({
     'X-Content-Type-Options': 'nosniff',
@@ -46,22 +50,30 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public'), {
   extensions: ['html'],
   setHeaders: (res, file) => {
-    if (/\.(jpg|png)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
+    if (/\.(jpg|webp|png)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
   },
 }));
 app.get('/api/config', (req, res) => res.json({ publicUrl: PUBLIC_URL }));
+// Generar el QR es lo más caro que se puede pedir por HTTP: se guarda y se limita por IP.
+const qrCache = new Map();
 app.get('/qr.svg', async (req, res) => {
   const data = String(req.query.data || '').slice(0, 400);
   if (!data) return res.status(400).end();
-  try {
-    const svg = await QRCode.toString(data, {
-      type: 'svg', margin: 1, errorCorrectionLevel: 'M',
-      color: { dark: '#2b1d0e', light: '#ffffff' },
-    });
-    res.type('image/svg+xml').set('Cache-Control', 'no-store').send(svg);
-  } catch {
-    res.status(500).end();
+  let svg = qrCache.get(data);
+  if (!svg) {
+    if (!allow(`qr:${req.ip}`, 30, MIN)) return res.status(429).end();
+    try {
+      svg = await QRCode.toString(data, {
+        type: 'svg', margin: 1, errorCorrectionLevel: 'M',
+        color: { dark: '#2b1d0e', light: '#ffffff' },
+      });
+    } catch {
+      return res.status(500).end();
+    }
+    if (qrCache.size >= 500) qrCache.clear();
+    qrCache.set(data, svg);
   }
+  res.type('image/svg+xml').set('Cache-Control', 'no-store').send(svg);
 });
 
 const rules = require('./public/rules.js');
@@ -243,9 +255,36 @@ function winningPattern(room, player) {
 }
 
 // ---------- Sockets ----------
+const conns = new Map();
+io.use((socket, next) => {
+  const ip = clientIp(socket);
+  const n = conns.get(ip) || 0;
+  if (n >= MAX_CONN_PER_IP) return next(new Error(TOO_MANY));
+  conns.set(ip, n + 1);
+  socket.once('disconnect', () => {
+    const left = conns.get(ip) - 1;
+    if (left > 0) conns.set(ip, left); else conns.delete(ip);
+  });
+  next();
+});
+
 io.on('connection', (socket) => {
   const ack = (fn, v) => typeof fn === 'function' && fn(v);
   const ip = clientIp(socket);
+
+  // Nadie toca la pantalla 20 veces por segundo; lo que pase de ahí se descarta.
+  socket.use(([, ...args], next) => {
+    if (allow(`ev:${socket.id}`, 20, 1000)) return next();
+    ack(args.at(-1), { ok: false, error: TOO_MANY });
+  });
+  // Un error en una sala no debe tumbar el proceso y con él todas las demás salas.
+  const on = (event, fn) => socket.on(event, (...args) => {
+    try {
+      fn(...args);
+    } catch (err) {
+      console.error(`Error en ${event}:`, err);
+    }
+  });
 
   const hostRoom = () => {
     const d = socket.data;
@@ -308,7 +347,7 @@ io.on('connection', (socket) => {
   }
 
   // --- Anfitrión (TV o control remoto) ---
-  socket.on('host:create', (_, cb) => {
+  on('host:create', (_, cb) => {
     if (rooms.size >= MAX_ROOMS) return ack(cb, { ok: false, error: 'El servidor está lleno. Intenta más tarde.' });
     if (!allow(`create:${ip}`, 10, 60 * MIN)) return ack(cb, { ok: false, error: TOO_MANY });
     const room = createRoom();
@@ -316,7 +355,7 @@ io.on('connection', (socket) => {
     ack(cb, { ok: true, code: room.code, hostKey: room.hostKey, state: publicState(room) });
   });
 
-  socket.on('host:attach', (msg, cb) => {
+  on('host:attach', (msg, cb) => {
     if (limited(`fail:${ip}`, 30)) return ack(cb, { ok: false, error: TOO_MANY });
     const room = rooms.get(String(msg?.code || '').toUpperCase());
     if (!room || !sameSecret(msg?.hostKey, room.hostKey)) {
@@ -328,13 +367,13 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('host:start', () => {
+  on('host:start', () => {
     const room = hostRoom();
     if (!room) return;
     if (room.status === 'lobby') startRound(room);
   });
 
-  socket.on('host:pause', () => {
+  on('host:pause', () => {
     const room = hostRoom();
     if (!room || room.status !== 'playing') return;
     clearTimer(room);
@@ -343,7 +382,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('host:resume', () => {
+  on('host:resume', () => {
     const room = hostRoom();
     if (!room || room.status !== 'paused') return;
     room.status = 'playing';
@@ -352,14 +391,14 @@ io.on('connection', (socket) => {
     schedule(room, 1500);
   });
 
-  socket.on('host:next', () => {
+  on('host:next', () => {
     const room = hostRoom();
     if (!room || (room.status !== 'playing' && room.status !== 'paused')) return;
     callNext(room);
     if (room.status === 'playing') schedule(room);
   });
 
-  socket.on('host:close', () => {
+  on('host:close', () => {
     const room = hostRoom();
     if (!room) return;
     clearTimer(room);
@@ -377,7 +416,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('host:end', () => {
+  on('host:end', () => {
     const room = hostRoom();
     if (!room || (room.status !== 'playing' && room.status !== 'paused')) return;
     clearTimer(room);
@@ -385,7 +424,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('host:settings', (s) => {
+  on('host:settings', (s) => {
     const room = hostRoom();
     if (!room || !s) return;
     const st = room.settings;
@@ -397,7 +436,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('host:kick', (msg) => {
+  on('host:kick', (msg) => {
     const room = hostRoom();
     const p = room && room.players.get(msg?.playerId);
     if (!p) return;
@@ -415,7 +454,7 @@ io.on('connection', (socket) => {
   });
 
   // --- Jugadores ---
-  socket.on('player:join', (msg, cb) => {
+  on('player:join', (msg, cb) => {
     if (limited(`fail:${ip}`, 30)) return ack(cb, { ok: false, error: TOO_MANY });
     const code = String(msg?.code || '').toUpperCase().trim();
     const room = rooms.get(code);
@@ -450,7 +489,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('player:choice', (msg) => {
+  on('player:choice', (msg) => {
     const ctx = playerCtx();
     if (!ctx) return;
     const { room, player } = ctx;
@@ -462,7 +501,7 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('player:reroll', (_, cb) => {
+  on('player:reroll', (_, cb) => {
     const ctx = playerCtx();
     if (!ctx) return;
     const { room, player } = ctx;
@@ -473,7 +512,7 @@ io.on('connection', (socket) => {
     ack(cb, { ok: true });
   });
 
-  socket.on('player:mark', (msg, cb) => {
+  on('player:mark', (msg, cb) => {
     const ctx = playerCtx();
     if (!ctx) return ack(cb, { ok: false });
     const { room, player } = ctx;
@@ -490,7 +529,7 @@ io.on('connection', (socket) => {
     broadcastSoon(room);
   });
 
-  socket.on('player:claim', (_, cb) => {
+  on('player:claim', (_, cb) => {
     const ctx = playerCtx();
     if (!ctx) return ack(cb, { ok: false });
     const { room, player } = ctx;
@@ -513,7 +552,10 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  socket.on('disconnect', leave);
+  on('disconnect', () => {
+    hits.delete(`ev:${socket.id}`);
+    leave();
+  });
 });
 
 // Limpia salas abandonadas.

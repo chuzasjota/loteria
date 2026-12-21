@@ -10,7 +10,7 @@ let server;
 const clients = [];
 
 test.before(() => new Promise((resolve, reject) => {
-  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT } });
+  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, MAX_CONN_PER_IP: 40 } });
   server.stdout.on('data', (d) => String(d).includes('lista') && resolve());
   server.on('exit', reject);
 }));
@@ -89,15 +89,43 @@ test('cabeceras de seguridad y caché de cartas', async () => {
   assert.match(page.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.equal(page.headers.get('x-content-type-options'), 'nosniff');
   assert.equal(page.headers.get('x-powered-by'), null);
-  const card = await fetch(`${URL}/cartas/1.jpg`);
-  assert.match(card.headers.get('cache-control'), /max-age=604800/);
+  for (const ext of ['jpg', 'webp']) {
+    const card = await fetch(`${URL}/cartas/1.${ext}`);
+    assert.match(card.headers.get('cache-control'), /max-age=604800/);
+  }
+});
+
+test('mandar mensajes en ráfaga se frena', async () => {
+  const tv = await connect();
+  const { code } = await call(tv, 'host:create');
+  const p = await connect();
+  await call(p, 'player:join', { code, name: 'Eli' });
+  const res = await Promise.all(Array.from({ length: 25 }, () => call(p, 'player:reroll')));
+  assert.ok(res.filter((r) => r.ok).length <= 19);
+  assert.ok(res.some((r) => /Demasiados/.test(r.error)));
+});
+
+test('un mensaje enorme corta la conexión', async () => {
+  const p = await connect();
+  await new Promise((resolve) => {
+    p.once('disconnect', resolve);
+    p.emit('player:join', { code: 'AAAA', name: 'x'.repeat(10000) });
+  });
+});
+
+test('el QR se guarda y pedir QR distintos sin parar se frena', async () => {
+  const qr = (data) => fetch(`${URL}/qr.svg?data=${encodeURIComponent(data)}`);
+  for (let i = 0; i < 30; i++) assert.equal((await qr(`https://x/${i}`)).status, 200);
+  assert.equal((await qr('https://x/nuevo')).status, 429);
+  assert.equal((await qr('https://x/0')).status, 200);
 });
 
 // Estos dos van al final porque bloquean la IP de prueba.
 test('demasiados códigos equivocados bloquean la IP', async () => {
-  const p = await connect();
-  for (let i = 0; i < 30; i++) await call(p, 'player:join', { code: 'ZZZZ', name: 'X' });
-  assert.match((await call(p, 'player:join', { code: 'ZZZZ', name: 'X' })).error, /Demasiados/);
+  // Repartido en varios sockets para no chocar con el límite de mensajes por segundo.
+  const ps = [await connect(), await connect(), await connect()];
+  for (let i = 0; i < 30; i++) await call(ps[i % 2], 'player:join', { code: 'ZZZZ', name: 'X' });
+  assert.match((await call(ps[2], 'player:join', { code: 'ZZZZ', name: 'X' })).error, /Demasiados/);
 });
 
 test('crear salas sin parar se frena', async () => {
@@ -106,4 +134,19 @@ test('crear salas sin parar se frena', async () => {
   for (let i = 0; i < 10; i++) res = await call(tv, 'host:create');
   assert.equal(res.ok, false);
   assert.match(res.error, /Demasiados/);
+});
+
+// Al final: deja la IP de prueba sin conexiones libres.
+test('demasiadas conexiones desde la misma IP se rechazan', async () => {
+  const err = await new Promise((resolve) => {
+    const open = () => {
+      const c = io(URL, { transports: ['websocket'], forceNew: true, reconnection: false });
+      clients.push(c);
+      c.once('connect', open);
+      c.once('connect_error', resolve);
+    };
+    open();
+  });
+  assert.match(err.message, /Demasiados/);
+  assert.ok(clients.filter((c) => c.connected).length <= 40);
 });

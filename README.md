@@ -84,11 +84,11 @@ La imagen corre como usuario sin privilegios, con el sistema de archivos de solo
 | Scheme | http |
 | Forward Hostname / IP | loteria |
 | Forward Port | 3000 |
-| Websockets Support | Activado (sin esto el juego va lento) |
+| Websockets Support | Activado (obligatorio: el juego solo usa websockets) |
 | Block Common Exploits | Activado |
 | SSL | Let's Encrypt con Force SSL, HTTP/2 y HSTS |
 
-El servidor confía en la IP que manda el proxy (`TRUST_PROXY=1`) para limitar intentos: 10 salas nuevas por hora y 30 códigos o llaves equivocados cada 10 minutos por IP. Si corres el servidor sin proxy, no pongas `TRUST_PROXY`. Si recibes un 502, revisa la red compartida y el puerto.
+El servidor confía en la IP que manda el proxy (`TRUST_PROXY=1`) para limitar intentos: 10 salas nuevas por hora y 30 códigos o llaves equivocados cada 10 minutos por IP. También limita a 100 conexiones abiertas por IP (`MAX_CONN_PER_IP`; una familia en el mismo Wi-Fi comparte IP), 20 mensajes por segundo por conexión y 30 códigos QR nuevos por minuto por IP. El contenedor tiene tope de 256 MB de memoria y un CPU. Si corres el servidor sin proxy, no pongas `TRUST_PROXY`. Si recibes un 502, revisa la red compartida y el puerto.
 
 ### Pruebas
 
