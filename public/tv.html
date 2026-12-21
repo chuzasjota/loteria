@@ -190,14 +190,14 @@
 <script src="/socket.io/socket.io.js"></script>
 <script src="cards.js"></script>
 <script src="rules.js"></script>
-<script src="common.js?v=choices"></script>
+<script src="common.js?v=webp"></script>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
   papelPicado($('picado'));
   window.addEventListener('resize', () => papelPicado($('picado')));
 
-  const socket = io();
+  const socket = io({ transports: ['websocket'] });
   let state = null, base = location.origin, hostKey = null;
   let lastCalledCount = -1, lastRound = -1, lastStatus = null, voiceOk = false;
 

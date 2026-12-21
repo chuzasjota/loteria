@@ -34,6 +34,7 @@ h1, h2, h3, .display { font-family: var(--display); font-weight: 400; letter-spa
 }
 
 /* Cartas */
+.card-pic { display: block; }
 .card-art { display: block; width: 100%; height: auto; border-radius: 4%; }
 .board .m, .cell { min-width: 0; }
 

@@ -5,7 +5,9 @@ const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c]));
 function cardHTML(id) {
   const card = CARD_BY_ID[id];
   if (!card) return '';
-  return `<img class="card-art" src="/cartas/${card.id}.jpg" width="560" height="1003" alt="${card.name}" draggable="false">`;
+  // WebP pesa un tercio menos; el JPG queda para navegadores de tele viejos.
+  return `<picture class="card-pic"><source srcset="/cartas/${card.id}.webp" type="image/webp">`
+    + `<img class="card-art" src="/cartas/${card.id}.jpg" width="560" height="1003" alt="${card.name}" draggable="false"></picture>`;
 }
 
 function papelPicado(el) {
