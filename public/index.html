@@ -47,7 +47,9 @@
     display: grid; place-items: center; container-type: size;
   }
   .tabla {
-    --board-width: min(85cqw, 560px, 85cqh);
+    /* El ancho también sale de la altura disponible: si no, la altura se recorta y las cartas se achatan.
+       17px = 4px de padding por lado + 3 huecos de 3px. */
+    --board-width: min(85cqw, 560px, calc((100cqh - 17px) * 560 / 1003 + 17px));
     width: var(--board-width);
     height: min(100cqh, calc((var(--board-width) - 17px) * 1003 / 560 + 17px));
     grid-template-rows: repeat(4, minmax(0, 1fr));
