@@ -5,6 +5,10 @@ services:
       PUBLIC_URL: ${PUBLIC_URL:?Define PUBLIC_URL en .env con tu dominio HTTPS}
       TRUST_PROXY: "1"
       MAX_ROOMS: ${MAX_ROOMS:-300}
+      # Opcionales: voz con el nombre del ganador (ver .env.ejemplo).
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      TTS_VOICE: ${TTS_VOICE:-}
+      TTS_INSTRUCTIONS: ${TTS_INSTRUCTIONS:-}
       # Que Node libere memoria antes de chocar con mem_limit.
       NODE_OPTIONS: --max-old-space-size=192
     # Si algo sale mal, la lotería no se lleva consigo al proxy ni al resto del VPS.

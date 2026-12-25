@@ -250,6 +250,7 @@
           <div class="opt">
             <label for="voices">Voz del cantor</label>
             <select id="voices" style="max-width:27vw;font:inherit;padding:.3em;border-radius:8px"></select>
+            <span id="vozNota"></span>
             <button class="btn small" id="preview">Probar voz</button>
           </div>
           <div class="opt"><label>Cantor:</label>
@@ -368,10 +369,52 @@
       try { localStorage.setItem('loteria-voice', preferred); } catch {}
       pickVoice();
     };
-    $('preview').onclick = () => { unlockVoice(); speak(announcement(CARD_BY_ID[1], state?.settings.verses ?? true)); };
-  } else {
-    voices.parentElement.textContent = 'Este navegador no admite voz.';
   }
+  $('preview').onclick = () => { unlockVoice(); cantarCarta(CARD_BY_ID[1], state?.settings.verses ?? true); };
+
+  // Audios grabados: los fijos vienen en manifest.json; los nombres los genera el servidor.
+  const audio = new Audio();
+  let grabados = new Set(), vozJugadores = false, audioListo = false, turno = 0;
+  fetch('/audio/manifest.json').then((r) => (r.ok ? r.json() : null)).then((m) => {
+    grabados = new Set(m?.archivos || []);
+    mostrarVoz();
+  }).catch(() => {});
+  fetch('/api/config').then((r) => r.json()).then((c) => { vozJugadores = !!c.vozJugadores; }).catch(() => {});
+  // El selector del navegador solo hace falta como respaldo.
+  function mostrarVoz() {
+    const hay = grabados.size > 0;
+    voices.hidden = hay || !synth;
+    $('vozNota').textContent = hay ? '🎙️ Voz grabada' : synth ? '' : 'Este navegador no admite voz.';
+    $('preview').hidden = !hay && !synth;
+  }
+  mostrarVoz();
+
+  const disponible = (a) => (a.startsWith('/audio/jugador/') ? vozJugadores : grabados.has(a));
+  const ruta = (a) => (a.startsWith('/') ? a : '/audio/' + a);
+  function callar() {
+    audio.pause();
+    if (synth) synth.cancel();
+  }
+  // Prueba los archivos en orden; si ninguno suena, usa la voz del navegador.
+  function cantar({ archivo, texto, rate }) {
+    if (!voiceOk) return;
+    const t = ++turno;
+    callar();
+    const lista = [].concat(archivo || []).filter(disponible);
+    (function probar(i) {
+      if (t !== turno) return;
+      if (i >= lista.length) return speak(texto, rate);
+      let fallo = false;
+      const siguiente = () => { if (!fallo) { fallo = true; probar(i + 1); } };
+      audio.onerror = siguiente;
+      audio.src = ruta(lista[i]);
+      audio.play().catch((err) => { if (t === turno && err.name !== 'AbortError') siguiente(); });
+    })(0);
+  }
+  function cantarCarta(card, verses) {
+    cantar({ archivo: `${verses ? 'verso' : 'carta'}-${card.id}.mp3`, texto: announcement(card, verses) });
+  }
+
   function announcement(card, verses) {
     return verses ? `${card.verse}... ¡${card.name}!` : `¡${card.name}!`;
   }
@@ -391,8 +434,16 @@
     voiceOk = true;
     $('voiceBtn').classList.add('hidden');
     if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
+    // Las teles bloquean el audio hasta que alguien toca un botón: se aprovecha ese gesto una vez.
+    if (!audioListo) {
+      audioListo = true;
+      turno++;
+      audio.onerror = null;
+      audio.src = '/audio/silencio.mp3';
+      audio.play().catch(() => {});
+    }
   }
-  $('voiceBtn').onclick = () => { unlockVoice(); speak('¡Listo! La voz está activada.'); };
+  $('voiceBtn').onclick = () => { unlockVoice(); cantar({ archivo: 'voz-activada.mp3', texto: '¡Listo! La voz está activada.' }); };
 
   // ---------- Conexión ----------
   const saved = () => { try { return JSON.parse(localStorage.getItem('loteria-host') || 'null'); } catch { return null; } };
@@ -425,14 +476,14 @@
   });
   socket.on('room:closed', () => {
     socket.disconnect();
-    if (synth) synth.cancel();
+    callar();
     save(null);
     document.body.innerHTML = '<main style="text-align:center;padding-top:30vh"><h1>Sala cerrada</h1><a class="btn green" href="/tv.html">Crear otra sala</a></main>';
   });
   socket.on('state', render);
-  socket.on('falseClaim', ({ name }) => {
+  socket.on('falseClaim', ({ name, playerId }) => {
     toast(`🤥 ¡${name} gritó lotería… pero todavía no!`, 3500);
-    speak(`¡Uy! ${name}, todavía no es lotería.`);
+    cantar({ archivo: [`/audio/jugador/${playerId}/falsa.mp3`, 'falsa-generica.mp3'], texto: `¡Uy! ${name}, todavía no es lotería.` });
   });
 
   // ---------- Acciones ----------
@@ -509,13 +560,13 @@
     if (n === 0) {
       $('bigWrap').innerHTML = `<div class="waiting">¡Se va y se corre…!</div>`;
       $('verse').textContent = s.settings.verses ? 'con la vieja del garrote 🎶' : '';
-      if (newRound && s.settings.verses && s.status === 'playing') speak('¡Se va y se corre, con la vieja del garrote!', 1);
+      if (newRound && s.settings.verses && s.status === 'playing') cantar({ archivo: 'inicio.mp3', texto: '¡Se va y se corre, con la vieja del garrote!', rate: 1 });
     } else {
       const id = called[n - 1];
       const c = CARD_BY_ID[id];
       if (n !== lastCalledCount) $('bigWrap').innerHTML = `<div class="big flip">${cardHTML(id)}</div>`;
       $('verse').textContent = s.settings.verses ? `“${c.verse}”` : '';
-      if (n > lastCalledCount) speak(announcement(c, s.settings.verses));
+      if (n > lastCalledCount) cantarCarta(c, s.settings.verses);
     }
     lastCalledCount = n;
 
@@ -545,7 +596,7 @@
       $('winWho').textContent = `🎉 ¡Ganó ${w.name}! (en ${w.cardCount} cartas)`;
       $('winTabla').className = 'tabla';
       $('winTabla').innerHTML = tablaHTML(w.tabla, w.marks, { pattern: w.pattern });
-      if (isNew) { confetti($('winner')); speak(`¡Lotería! ¡Ganó ${w.name}!`, 1); }
+      if (isNew) { confetti($('winner')); cantar({ archivo: [`/audio/jugador/${w.playerId}/ganador.mp3`, 'ganador-generico.mp3'], texto: `¡Lotería! ¡Ganó ${w.name}!`, rate: 1 }); }
     } else {
       $('winTitle').textContent = 'Fin de la ronda';
       $('winWho').textContent = 'Nadie ganó esta vez';

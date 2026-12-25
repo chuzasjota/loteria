@@ -9,6 +9,7 @@ const crypto = require('crypto');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
 const { CARDS } = require('./public/cards.js');
+const { crearVoz } = require('./voz.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/+$/, '');
@@ -19,6 +20,8 @@ const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 100;
 // Detrás de un proxy (Nginx Proxy Manager) la IP real llega en X-Forwarded-For.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const ROOM_TTL_MS = 12 * 60 * 60 * 1000;
+// Sin OPENAI_API_KEY no se genera nada y la tele usa los audios fijos o la voz del navegador.
+const voz = crearVoz();
 
 const app = express();
 const server = http.createServer(app);
@@ -50,10 +53,10 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname, 'public'), {
   extensions: ['html'],
   setHeaders: (res, file) => {
-    if (/\.(jpg|webp|png)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
+    if (/\.(jpg|webp|png|mp3)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
   },
 }));
-app.get('/api/config', (req, res) => res.json({ publicUrl: PUBLIC_URL }));
+app.get('/api/config', (req, res) => res.json({ publicUrl: PUBLIC_URL, vozJugadores: voz.activa }));
 // Generar el QR es lo más caro que se puede pedir por HTTP: se guarda y se limita por IP.
 const qrCache = new Map();
 app.get('/qr.svg', async (req, res) => {
@@ -122,6 +125,52 @@ function allow(key, limit, windowMs) {
 }
 const MIN = 60 * 1000;
 const TOO_MANY = 'Demasiados intentos. Espera unos minutos.';
+
+// ---------- Voz de los jugadores ----------
+const frases = {
+  ganador: (nombre) => `¡Lotería! ¡Ganó ${nombre}!`,
+  falsa: (nombre) => `¡Uy! ${nombre}, todavía no es lotería.`,
+};
+// Tope de gasto por hora (por sala, por IP y en todo el servidor) y por día.
+// Con frases de ~2 s, el peor caso diario ronda 1 USD aunque ataquen desde muchas IPs.
+const VOZ_POR_SALA = 80, VOZ_POR_IP = 80, VOZ_GLOBAL = 600, VOZ_DIA = 2000;
+const DIA = 24 * 60 * MIN;
+
+function prepararVoz(room, player, ip) {
+  if (!voz.activa) return;
+  const claves = [
+    [`voz:sala:${room.code}`, VOZ_POR_SALA, 60 * MIN], [`voz:ip:${ip}`, VOZ_POR_IP, 60 * MIN],
+    ['voz:global', VOZ_GLOBAL, 60 * MIN], ['voz:dia', VOZ_DIA, DIA],
+  ];
+  const puedeGenerar = () => {
+    if (claves.some(([k, n]) => limited(k, n))) {
+      // Si se llena el tope global, puede ser abuso: avisarlo en los logs una vez por hora.
+      if ((limited('voz:global', VOZ_GLOBAL) || limited('voz:dia', VOZ_DIA)) && allow('voz:aviso', 1, 60 * MIN)) {
+        console.warn('Se alcanzó el tope de voz del servidor; los ganadores usarán la frase genérica.');
+      }
+      return false;
+    }
+    for (const [k, , ventana] of claves) hit(k, ventana);
+    return true;
+  };
+  for (const frase of Object.values(frases)) voz.preparar(frase(player.name), puedeGenerar);
+}
+
+function buscarJugador(id) {
+  for (const room of rooms.values()) {
+    const p = room.players.get(id);
+    if (p) return p;
+  }
+  return null;
+}
+
+// El id del jugador ya es público; el audio solo dice su nombre.
+app.get(/^\/audio\/jugador\/([0-9a-f]{18})\/(ganador|falsa)\.mp3$/, (req, res) => {
+  const player = buscarJugador(req.params[0]);
+  const mp3 = player && voz.obtener(frases[req.params[1]](player.name));
+  if (!mp3) return res.status(404).end();
+  res.type('audio/mpeg').set('Cache-Control', 'no-store').send(mp3);
+});
 
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -475,6 +524,7 @@ io.on('connection', (socket) => {
       while (taken.has(name.toLowerCase())) name = `${base} ${n++}`;
       player = { id: newId(), token: newToken(), name, tabla: newTabla(), marks: new Set(), wins: 0, sockets: new Set() };
       room.players.set(player.id, player);
+      prepararVoz(room, player, ip);
     }
 
     const d = socket.data;
@@ -538,7 +588,7 @@ io.on('connection', (socket) => {
     const pattern = winningPattern(room, player);
     if (!pattern) {
       ack(cb, { ok: false, reason: 'bad' });
-      io.to(`room:${room.code}`).emit('falseClaim', { name: player.name });
+      io.to(`room:${room.code}`).emit('falseClaim', { name: player.name, playerId: player.id });
       return;
     }
     clearTimer(room);

@@ -112,14 +112,35 @@ Atajos en la tele (con teclado): **espacio** para pausar o seguir, **flecha dere
 
 ## Consejos
 
-- **La voz**: la tele usa la voz en español del navegador. Funciona bien en Chrome y Edge en computadora. Algunos navegadores de Smart TV no tienen voz; ahí conviene usar una laptop conectada a la tele. Si la tele se recarga en medio del juego, aparece un botón "🔊 Activar la voz".
+- **La voz**: si hay audios grabados (ver "Voz grabada"), la tele los usa; si no, usa la voz en español del navegador, que funciona bien en Chrome y Edge en computadora. Algunos navegadores de Smart TV (como el de las Hisense) no tienen voz: ahí hacen falta los audios grabados o una laptop conectada a la tele. Si la tele se recarga en medio del juego, aparece un botón "🔊 Activar la voz".
 - **Pantalla del celular**: el juego intenta evitar que la pantalla se apague. Si alguien se sale y vuelve a entrar, conserva su tabla.
 - **"Nueva sala"** en la tele crea un código nuevo (los jugadores tienen que volver a entrar).
 - Las salas que nadie usa se borran solas después de 12 horas. Si reinicias el servidor o reconstruyes la imagen, se pierden las salas abiertas.
 
+## Voz grabada
+
+Las teles que no traen voz en el navegador sí reproducen MP3. Los audios del cantor se generan una sola vez con OpenAI TTS (`gpt-4o-mini-tts`) y quedan en `public/audio/`:
+
+Pon la clave en `.env` (no se sube a git ni entra a la imagen) y corre el script leyendo de ahí, para que la clave no quede en el historial de la terminal:
+
+```bash
+docker run --rm --env-file .env -v "$PWD":/app -w /app node:24-alpine node scripts/generar-audios.js           # solo los que faltan
+docker run --rm --env-file .env -v "$PWD":/app -w /app node:24-alpine node scripts/generar-audios.js --force   # regenerar todos
+```
+
+Son 112 audios (cada carta sola y con su verso, más frases fijas) y `manifest.json`. Cuestan centavos de dólar (unos 8 minutos de audio a ~0.015 USD por minuto; revisa los precios de OpenAI). Después haz commit de `public/audio/` y reconstruye la imagen. Los navegadores guardan los MP3 una semana, así que si los regeneras puede tardar en notarse.
+
+**Nombre del ganador:** si el servidor tiene `OPENAI_API_KEY` en `.env`, al entrar cada jugador genera en segundo plano "¡Lotería! ¡Ganó …!" y "¡Uy! …, todavía no es lotería." con la misma voz. Los audios viven solo en memoria. Hay topes por hora (80 por sala, 80 por IP y 600 en total) y 2000 al día, para que el peor caso no pase de alrededor de 1 USD diario. Si se alcanza el tope, el servidor lo avisa en los logs.
+
+Recomendado en platform.openai.com: crea un proyecto solo para la lotería, con una clave restringida que únicamente pueda usar audio, y ponle un límite de gasto mensual. Si falla o no alcanza a generarse, la tele dice "¡Lotería! ¡Tenemos ganador!" y el nombre se ve en pantalla.
+
+Ten en cuenta que **los nombres de los jugadores se envían a OpenAI**. Para desactivarlo, quita `OPENAI_API_KEY` de `.env` y ejecuta `docker compose up -d`. La clave nunca llega al navegador.
+
 ## Archivos
 
 - `server.js`: servidor (Express + Socket.IO); aquí viven las reglas y la baraja.
+- `voz.js`: llamada a OpenAI TTS y caché de los nombres; la usan el servidor y `scripts/generar-audios.js`.
+- `public/audio/`: audios grabados del cantor y su `manifest.json`.
 - `public/tv.html`: pantalla de la tele (cantor).
 - `public/index.html`: tabla del jugador en el celular.
 - `public/control.html`: control remoto para quien maneja el juego.

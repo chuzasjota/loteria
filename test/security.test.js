@@ -10,7 +10,7 @@ let server;
 const clients = [];
 
 test.before(() => new Promise((resolve, reject) => {
-  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, MAX_CONN_PER_IP: 40 } });
+  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, MAX_CONN_PER_IP: 40, OPENAI_API_KEY: '' } });
   server.stdout.on('data', (d) => String(d).includes('lista') && resolve());
   server.on('exit', reject);
 }));
