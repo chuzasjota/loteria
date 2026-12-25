@@ -67,7 +67,8 @@ Desde la carpeta de NPM ejecuta `docker compose up -d` (puede cortar el proxy un
 **2. Construye la lotería.** En la carpeta del proyecto:
 
 ```sh
-cp -n .env.ejemplo .env   # y pon tu dominio real en PUBLIC_URL
+cp -n .env.ejemplo .env
+chmod 600 .env   # y pon tu dominio real en PUBLIC_URL
 docker compose config --quiet
 docker compose up -d --build
 docker compose ps
@@ -101,6 +102,8 @@ Sin Node instalado: `docker run --rm -v "$PWD":/app -v loteria_test_nm:/app/node
 
 ## Cómo se juega
 
+Las credenciales se guardan en la pestaña durante la sesión. Para recuperar el control en otro dispositivo, escanea de nuevo el QR privado. Evita compartir fotos del QR.
+
 1. **En la tele** abre `https://tu-servidor/tv.html`. Puede ser el navegador de la Smart TV o una laptop conectada por HDMI (lo más confiable para que se escuche la voz).
 2. **Cada jugador** escanea el código QR con su celular, escribe su nombre y le sale su tabla. Antes de empezar puede tocar "Cambiar de tabla".
 3. Elige en la tele cómo se gana y la velocidad, y dale **¡Empezar!**
@@ -130,11 +133,11 @@ docker run --rm --env-file .env -v "$PWD":/app -w /app node:24-alpine node scrip
 
 Son 112 audios (cada carta sola y con su verso, más frases fijas) y `manifest.json`. Cuestan centavos de dólar (unos 8 minutos de audio a ~0.015 USD por minuto; revisa los precios de OpenAI). Después haz commit de `public/audio/` y reconstruye la imagen. Los navegadores guardan los MP3 una semana, así que si los regeneras puede tardar en notarse.
 
-**Nombre del ganador:** si el servidor tiene `OPENAI_API_KEY` en `.env`, al entrar cada jugador genera en segundo plano "¡Lotería! ¡Ganó …!" y "¡Uy! …, todavía no es lotería." con la misma voz. Los audios viven solo en memoria. Hay topes por hora (80 por sala, 80 por IP y 600 en total) y 2000 al día, para que el peor caso no pase de alrededor de 1 USD diario. Si se alcanza el tope, el servidor lo avisa en los logs.
+**Nombre del ganador:** si el servidor tiene `OPENAI_API_KEY` en `.env`, solo cuando el jugador acepta enviar su nombre o alias a OpenAI se generan en segundo plano "¡Lotería! ¡Ganó …!" y "¡Uy! …, todavía no es lotería." con la misma voz. Los audios viven solo en memoria. Hay topes por hora (80 por sala, 80 por IP y 600 en total) y 2000 al día, para que el peor caso no pase de alrededor de 1 USD diario. Si se alcanza el tope, el servidor lo avisa en los logs.
 
 Recomendado en platform.openai.com: crea un proyecto solo para la lotería, con una clave restringida que únicamente pueda usar audio, y ponle un límite de gasto mensual. Si falla o no alcanza a generarse, la tele dice "¡Lotería! ¡Tenemos ganador!" y el nombre se ve en pantalla.
 
-Ten en cuenta que **los nombres de los jugadores se envían a OpenAI**. Para desactivarlo, quita `OPENAI_API_KEY` de `.env` y ejecuta `docker compose up -d`. La clave nunca llega al navegador.
+La casilla es opcional y está desmarcada inicialmente. Solo los anfitriones de la sala pueden solicitar los audios personalizados por Socket.IO. Para desactivarlo, quita `OPENAI_API_KEY` de `.env` y ejecuta `docker compose up -d`. La clave nunca llega al navegador.
 
 ## Archivos
 

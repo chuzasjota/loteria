@@ -156,15 +156,22 @@ test('con clave genera el nombre del jugador y lo sirve', async () => {
   const tv = await conectar(url);
   const { code } = await llamar(tv, 'host:create');
   const p = await conectar(url);
-  const { me } = await llamar(p, 'player:join', { code, name: 'Beto' });
+  const { me } = await llamar(p, 'player:join', { code, name: 'Beto', voz: true });
   await esperar(300);
   assert.deepEqual(pedidos.map((x) => x.input).sort(), ['¡Lotería! ¡Ganó Beto!', '¡Uy! Beto, todavía no es lotería.']);
   assert.equal(pedidos[0].auth, 'Bearer sk-prueba');
 
-  const res = await fetch(`${url}/audio/jugador/${me.id}/ganador.mp3`);
-  assert.equal(res.status, 200);
-  assert.equal(res.headers.get('content-type'), 'audio/mpeg');
-  assert.equal(Buffer.from(await res.arrayBuffer()).toString(), 'ID3-falso');
+  assert.equal((await fetch(`${url}/audio/jugador/${me.id}/ganador.mp3`)).status, 404);
+  const msg = { id: me.id, tipo: 'ganador' };
+  assert.equal(await llamar(p, 'host:audio', msg), null);
+  const otra = await conectar(url);
+  await llamar(otra, 'host:create');
+  assert.equal(await llamar(otra, 'host:audio', msg), null);
+  assert.equal((await llamar(tv, 'host:audio', msg)).toString(), 'ID3-falso');
+  const { me: sinVoz } = await llamar(otra, 'player:join', { code, name: 'Ana' });
+  await esperar(200);
+  assert.equal(pedidos.length, 2);
+  assert.equal(await llamar(tv, 'host:audio', { ...msg, id: sinVoz.id }), null);
   const config = await (await fetch(`${url}/api/config`)).text();
   assert.ok(!config.includes('sk-prueba'));
 });
@@ -179,7 +186,7 @@ test('las generaciones tienen tope por hora', async () => {
   // 45 jugadores = 90 frases; el tope por sala y por IP es de 80.
   const ps = await Promise.all(Array.from({ length: 5 }, () => conectar(url)));
   for (let i = 0; i < 45; i++) {
-    await llamar(ps[i % 5], 'player:join', { code: salas[i < 40 ? 0 : 1], name: `Jugador ${i}` });
+    await llamar(ps[i % 5], 'player:join', { code: salas[i < 40 ? 0 : 1], voz: true, name: `Jugador ${i}` });
   }
   await esperar(500);
   assert.equal(pedidos.length, 80);

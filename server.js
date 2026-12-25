@@ -38,10 +38,11 @@ app.use((req, res, next) => {
     'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src https://fonts.gstatic.com",
       "img-src 'self' data:",
+      "media-src 'self' blob:",
       "connect-src 'self'",
       "object-src 'none'",
       "base-uri 'none'",
@@ -155,22 +156,6 @@ function prepararVoz(room, player, ip) {
   };
   for (const frase of Object.values(frases)) voz.preparar(frase(player.name), puedeGenerar);
 }
-
-function buscarJugador(id) {
-  for (const room of rooms.values()) {
-    const p = room.players.get(id);
-    if (p) return p;
-  }
-  return null;
-}
-
-// El id del jugador ya es público; el audio solo dice su nombre.
-app.get(/^\/audio\/jugador\/([0-9a-f]{18})\/(ganador|falsa)\.mp3$/, (req, res) => {
-  const player = buscarJugador(req.params[0]);
-  const mp3 = player && voz.obtener(frases[req.params[1]](player.name));
-  if (!mp3) return res.status(404).end();
-  res.type('audio/mpeg').set('Cache-Control', 'no-store').send(mp3);
-});
 
 function newCode() {
   const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
@@ -416,6 +401,23 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  // El QR privado viaja solo por el socket del anfitrión, sin caché HTTP.
+  on('host:qr', (_, cb) => {
+    const room = hostRoom();
+    const base = PUBLIC_URL || socket.handshake.headers.origin;
+    if (!room || !base || !allow('control:' + ip, 30, MIN)) return ack(cb, null);
+    const link = `${base}/control.html?sala=${room.code}#key=${room.hostKey}`;
+    QRCode.toDataURL(link, { margin: 2 })
+      .then((url) => ack(cb, hostRoom() === room ? url : null))
+      .catch(() => ack(cb, null));
+  });
+
+  on('host:audio', (msg, cb) => {
+    const player = hostRoom()?.players.get(msg?.id);
+    if (!player?.voz || !['ganador', 'falsa'].includes(msg?.tipo)) return ack(cb, null);
+    ack(cb, voz.obtener(frases[msg.tipo](player.name)) || null);
+  });
+
   on('host:start', () => {
     const room = hostRoom();
     if (!room) return;
@@ -524,7 +526,8 @@ io.on('connection', (socket) => {
       while (taken.has(name.toLowerCase())) name = `${base} ${n++}`;
       player = { id: newId(), token: newToken(), name, tabla: newTabla(), marks: new Set(), wins: 0, sockets: new Set() };
       room.players.set(player.id, player);
-      prepararVoz(room, player, ip);
+      player.voz = msg?.voz === true && voz.activa;
+      if (player.voz) prepararVoz(room, player, ip);
     }
 
     const d = socket.data;
