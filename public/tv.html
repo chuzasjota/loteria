@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Lotería · Cantor</title>
 <link rel="stylesheet" href="style.css?v=3">
 <style>
@@ -72,6 +72,147 @@
   #ctrlBox .box { background: #fff; border: 3px solid var(--ink); border-radius: 22px; padding: 3vh; text-align: center; }
   #ctrlBox img { width: 40vh; height: 40vh; }
   #voiceBtn { position: fixed; right: 2vw; bottom: 2vh; z-index: 40; font-size: 2.4vh; }
+  .actions { display: flex; gap: 1vw; align-items: center; flex-wrap: wrap; }
+  #ctrlBox h3 { font-size: 3.5vh; }
+
+  /* ---------- Celulares y tablets en vertical ---------- */
+  @media (orientation: portrait) and (max-width: 1100px) {
+    body { overflow-x: hidden; overflow-y: auto; font-size: clamp(14px, 3.6vw, 20px); }
+    header { flex-wrap: wrap; gap: 8px 12px; padding: 10px 16px 0; }
+    header h1 { font-size: clamp(30px, 9vw, 56px); -webkit-text-stroke: 1px var(--ink); text-shadow: 2px 2px 0 var(--ink); }
+    header .closeRoom { order: 3; }
+    .roomtag { font-size: clamp(16px, 5vw, 28px); }
+    .roomtag b { letter-spacing: 2px; }
+    main { height: auto; overflow: visible; padding: 12px 16px 24px; }
+    .panel { padding: 16px; border-radius: 18px; box-shadow: 0 4px 0 var(--ink); }
+
+    #lobby { grid-template-columns: 1fr; gap: 16px; height: auto; }
+    .join { gap: 10px; }
+    .join h2 { font-size: clamp(22px, 6.5vw, 40px); }
+    .join img { width: min(62vw, 360px); height: min(62vw, 360px); }
+    .join .url { font-size: 15px; max-width: 100%; }
+    .join .bigcode { font-size: clamp(40px, 14vw, 80px); letter-spacing: .15em; }
+    .side { gap: 16px; }
+    .side h3 { font-size: clamp(20px, 5.5vw, 28px); margin-bottom: 10px; }
+    .opts { gap: 14px; }
+    .opt { gap: 8px; }
+    .opt > label { min-width: 0; width: 100%; }
+    #voices { max-width: 100% !important; flex: 1 1 12em; }
+    .players { min-height: 3em; gap: 8px; }
+    .players .chip { font-size: 16px; }
+    .actions { gap: 10px; }
+    #startBtn { font-size: clamp(26px, 7vw, 40px); flex: 1 1 100%; }
+
+    /* La columna derecha se "disuelve" para reordenar: carta, tablero, jugadores y controles abajo */
+    #game { grid-template-columns: 1fr; gap: 14px; height: auto; }
+    .right { display: contents; }
+    .now { width: 100%; gap: 8px; order: 1; }
+    .toprow { order: 2; }
+    .board { order: 3; }
+    .strip { order: 4; }
+    .controls { order: 5; }
+    .now .big, .waiting { width: min(58vw, 340px); }
+    .waiting { font-size: clamp(22px, 7vw, 36px); padding: 16px; border-width: 3px; }
+    .verse { font-size: clamp(16px, 4.5vw, 24px); min-height: 2.6em; }
+    .count { font-size: clamp(16px, 4.5vw, 22px); }
+    .mode { font-size: clamp(18px, 5vw, 26px); }
+    .mini-qr { font-size: 13px; gap: 8px; }
+    .mini-qr img { width: 72px; height: 72px; }
+    .board { max-width: none; gap: 4px; }
+    .strip { gap: 8px; }
+    .strip .chip { font-size: 15px; }
+    .controls {
+      position: sticky; bottom: 0; z-index: 5; gap: 8px; margin: 0 -16px -24px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+      background: var(--paper); border-top: 3px solid var(--ink);
+    }
+    .controls .btn { font-size: 16px; }
+    #pauseBtn, #nextBtn { flex: 1 1 40%; }
+    .paused-badge { font-size: 18px; }
+    #voiceBtn { top: 12px; bottom: auto; right: 16px; font-size: 16px; }
+
+    #winner .box { padding: 24px 16px; gap: 12px; }
+    #winner h2 { font-size: clamp(48px, 16vw, 110px); text-shadow: 3px 3px 0 var(--ink); }
+    #winner .who { font-size: clamp(20px, 6vw, 36px); }
+    #winner .tabla { width: min(62vw, 300px); }
+    #winner .chip, #winner .nextMode { font-size: 15px; }
+    #winner .score, #winner .btns { gap: 8px; }
+    #winner .btn { font-size: 16px; }
+
+    #ctrlBox .box { margin: 16px; padding: 20px; max-height: calc(100% - 32px); overflow-y: auto; }
+    #ctrlBox h3 { font-size: 24px; }
+    #ctrlBox img { width: min(66vw, 320px); height: min(66vw, 320px); }
+  }
+
+  /* ---------- Celulares en horizontal ---------- */
+  @media (orientation: landscape) and (max-height: 600px) {
+    body { overflow-x: hidden; overflow-y: auto; font-size: 14px; }
+    .picado, .picado span { height: 22px; }
+    header { padding: 6px 16px 0; gap: 12px; }
+    header h1 { font-size: 28px; -webkit-text-stroke: 1px var(--ink); text-shadow: 2px 2px 0 var(--ink); }
+    .roomtag { font-size: 18px; }
+    .roomtag b { letter-spacing: 2px; }
+    main { height: auto; overflow: visible; padding: 8px 16px 16px; }
+    .panel { padding: 12px 14px; border-radius: 16px; box-shadow: 0 4px 0 var(--ink); }
+
+    #lobby { gap: 16px; height: auto; align-items: start; }
+    .join { gap: 6px; position: sticky; top: 8px; }
+    .join h2 { font-size: 20px; }
+    .join img { width: min(48vh, 190px); height: min(48vh, 190px); }
+    .join .url { font-size: 13px; max-width: 210px; }
+    .join .bigcode { font-size: 40px; letter-spacing: 6px; }
+    .side { gap: 12px; }
+    .side h3 { font-size: 18px; margin-bottom: 8px; }
+    .opts { gap: 10px; }
+    .opt { gap: 8px; }
+    .opt > label { min-width: 7.5em; }
+    #voices { max-width: 100% !important; flex: 1 1 10em; }
+    .players { min-height: 2.5em; gap: 6px; }
+    .players .chip { font-size: 14px; }
+    .actions { gap: 8px; }
+    #startBtn { font-size: 24px; }
+
+    #game { gap: 16px; height: auto; align-items: start; }
+    .now { width: auto; gap: 6px; position: sticky; top: 8px; }
+    .now .big, .waiting { width: min(27vw, 44vh); }
+    .waiting { font-size: 20px; padding: 10px; border-width: 3px; }
+    .verse { font-size: 14px; max-width: min(30vw, 260px); }
+    .count { font-size: 16px; }
+    .right { gap: 10px; }
+    .mode { font-size: 18px; }
+    .mini-qr { font-size: 12px; gap: 6px; }
+    .mini-qr img { width: 56px; height: 56px; }
+    .board { max-width: 480px; gap: 3px; }
+    .strip { gap: 6px; }
+    .strip .chip { font-size: 13px; }
+    .controls {
+      position: sticky; bottom: 0; z-index: 5; gap: 6px; margin: 0 0 -16px; padding: 8px 0 calc(8px + env(safe-area-inset-bottom));
+      background: var(--paper);
+    }
+    .controls .btn { font-size: 14px; padding: .45em .8em; }
+    .paused-badge { font-size: 16px; }
+    #voiceBtn { top: 8px; bottom: auto; right: 16px; font-size: 14px; }
+
+    #winner .box { padding: 16px; gap: 8px; }
+    #winner h2 { font-size: 48px; text-shadow: 3px 3px 0 var(--ink); }
+    #winner .who { font-size: 20px; }
+    #winner .tabla { width: min(40vh, 180px); }
+    #winner .chip, #winner .nextMode { font-size: 14px; }
+    #winner .score, #winner .btns { gap: 6px; }
+    #winner .btn { font-size: 14px; }
+
+    #ctrlBox .box { padding: 12px 20px; max-height: calc(100% - 16px); overflow-y: auto; }
+    #ctrlBox h3 { font-size: 20px; }
+    #ctrlBox p { margin: 6px 0; font-size: 13px; }
+    #ctrlBox img { width: 52vh; height: 52vh; }
+  }
+
+  /* ---------- Tablets en horizontal: mismo diseño de TV, pero con scroll si no cabe ---------- */
+  @media (orientation: landscape) and (min-height: 601px) and (pointer: coarse) {
+    body { overflow-y: auto; }
+    main { height: auto; min-height: calc(100vh - 34px - 8vh); overflow: visible; }
+    #lobby, #game { height: auto; }
+    #voices { max-width: 100% !important; }
+  }
 </style>
 </head>
 <body>
@@ -124,7 +265,7 @@
         <h3>Jugadores <span id="pcount"></span></h3>
         <div class="players" id="lobbyPlayers"></div>
       </div>
-      <div style="display:flex; gap:1vw; align-items:center">
+      <div class="actions">
         <button class="btn primary" id="startBtn" disabled>¡Empezar!</button>
         <button class="btn small" id="ctrlBtn1">📱 Controlar desde un celular</button>
         <button class="btn small" id="newRoomBtn">Nueva sala</button>
@@ -178,7 +319,7 @@
 
 <div class="overlay" id="ctrlBox">
   <div class="box">
-    <h3 style="font-size:3.5vh">Control remoto</h3>
+    <h3>Control remoto</h3>
     <p>Escanéalo con el celular de quien va a manejar el juego.<br>No lo compartas con los jugadores 😉</p>
     <img id="ctrlQr" alt="QR del control"><br><br>
     <button class="btn" id="ctrlClose">Cerrar</button>
