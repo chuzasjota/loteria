@@ -10,7 +10,7 @@ let server;
 const clients = [];
 
 test.before(() => new Promise((resolve, reject) => {
-  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, MAX_CONN_PER_IP: 40 } });
+  server = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT, PUBLIC_URL: URL, MAX_CONN_PER_IP: 40 } });
   server.stdout.on('data', (d) => String(d).includes('lista') && resolve());
   server.on('exit', reject);
 }));
@@ -31,11 +31,24 @@ const stateWhere = (c, ok) => new Promise((resolve) => {
   c.on('state', on);
 });
 
+test('las páginas cargan scripts externos y bloquean JS inline', async () => {
+  for (const page of ['index', 'tv', 'control']) {
+    const res = await fetch(`${URL}/${page}.html`);
+    assert.match(res.headers.get('content-security-policy'), /script-src 'self';/);
+    assert.doesNotMatch(await res.text(), /<script>/i);
+    assert.equal((await fetch(`${URL}/${page}.js`)).status, 200);
+  }
+});
+
 test('el id público no sirve para entrar como otro jugador', async () => {
   const tv = await connect();
-  const { code } = await call(tv, 'host:create');
+  const { code, hostKey } = await call(tv, 'host:create');
+  const qr = await call(tv, 'host:qr', null);
+  const link = `${URL}/control.html?sala=${code}#key=${hostKey}`;
+  assert.equal(qr, await require('qrcode').toDataURL(link, { margin: 2 }));
   const ana = await connect();
   const joined = await call(ana, 'player:join', { code, name: 'Ana' });
+  assert.equal(await call(ana, 'host:qr', null), null);
   assert.ok(joined.token);
   assert.equal(joined.state.players[0].token, undefined);
 
