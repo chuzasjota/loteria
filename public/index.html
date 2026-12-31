@@ -59,8 +59,8 @@
   /* Jugar */
   body:has(#play:not(.hidden)) .picado,
   body:has(#play:not(.hidden)) .picado span { height: 10px; flex-shrink: 0; }
-  body:has(#play:not(.hidden)) .wrap { padding: 3px max(4px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); }
-  #play { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  body:has(#play:not(.hidden)) .wrap { padding: 3px max(4px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(4px, env(safe-area-inset-left)); gap: 4px; }
+  #play { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; gap: 5px; }
   .nowbar { width: 100%; max-width: 560px; display: flex; gap: 10px; align-items: center; background: #fff; border: 3px solid var(--ink); border-radius: 16px; padding: 3px 8px; box-shadow: 0 2px 0 var(--ink); }
   .nowbar .cur { flex: 0 0 clamp(28px, 4.8dvh, 54px); }
   .nowbar .cur:empty, .nowbar .prev:empty, .msg:empty { display: none; }
@@ -79,8 +79,9 @@
   }
   .tabla {
     /* El ancho también sale de la altura disponible: si no, la altura se recorta y las cartas se achatan.
+       Se permite que la celda sea hasta 10% más baja que la carta (se recorta un poco) para ganar ancho.
        17px = 4px de padding por lado + 3 huecos de 3px. */
-    --board-width: min(85cqw, 560px, calc((100cqh - 17px) * 560 / 1003 + 17px));
+    --board-width: min(98cqw, 560px, calc((100cqh - 17px) * 560 / 1003 / .9 + 17px));
     width: var(--board-width);
     height: min(100cqh, calc((var(--board-width) - 17px) * 1003 / 560 + 17px));
     grid-template-rows: repeat(4, minmax(0, 1fr));
@@ -88,16 +89,17 @@
   }
   .tabla .cell { min-height: 0; }
   /* Si la celda no cuadra exacto con la carta, se recorta un poco en vez de deformarse. */
-  .tabla .card-art { position: absolute; inset: 0; height: 100%; object-fit: cover; }
+  .tabla .card-art { position: absolute; inset: 0; height: 100%; object-fit: cover; object-position: 50% 55%; }
   .actions { width: min(96vw, 560px); display: flex; gap: 8px; }
   #lotBtn { flex: 1; font-size: clamp(26px, 4.5dvh, 36px); line-height: 1.15; padding: .2em; min-height: 48px; }
   #lotBtn:disabled { font-size: clamp(18px, 5.6vw, 28px); }
   #lotBtn.pulse { animation: pulse 1s ease-in-out infinite; }
   @keyframes pulse { 50% { transform: scale(1.04); background: #ff5b2e; } }
   .hostbar { width: min(96vw, 560px); display: flex; gap: 6px; }
-  .hostbar .btn { flex: 1; font-size: 14px; padding: .3em .4em; }
-  .hostbar.speed { justify-content: center; align-items: center; gap: 10px; font-weight: 800; font-size: 14px; }
-  .hostbar.speed .seg button { padding: .2em .8em; }
+  .hostbar .btn { flex: 1; font-size: 14px; padding: .2em .4em; }
+  .hostbar.speed { justify-content: center; align-items: center; gap: 10px; font-weight: 800; font-size: 13px; }
+  .hostbar.speed .seg { gap: 4px; }
+  .hostbar.speed .seg button { padding: .05em .8em; }
   .msg { font-weight: 800; text-align: center; }
   #toast { top: 44px; bottom: auto; transform: translate(-50%, -220%); }
   #toast.show { transform: translate(-50%, 0); }
@@ -193,14 +195,14 @@
     <div class="actions">
       <button class="btn primary" id="lotBtn">¡LOTERÍA!</button>
     </div>
+    <div class="hostbar speed hostOnly">
+      <span>Segundos por carta</span>
+      <div class="seg" id="speedSeg2"><button data-s="3">3</button><button data-s="5">5</button><button data-s="7">7</button></div>
+    </div>
     <div class="hostbar hostOnly">
       <button class="btn small" id="pauseBtn">⏸ Pausar</button>
       <button class="btn small" id="nextBtn">⏭ Siguiente</button>
       <button class="btn small" id="endBtn">Terminar ronda</button>
-    </div>
-    <div class="hostbar speed hostOnly">
-      <span>Segundos por carta</span>
-      <div class="seg" id="speedSeg2"><button data-s="3">3</button><button data-s="5">5</button><button data-s="7">7</button></div>
     </div>
   </section>
 </div>
