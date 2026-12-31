@@ -1,7 +1,7 @@
 {
   "name": "loteria-familiar",
   "version": "1.0.0",
-  "description": "Lotería mexicana multijugador: la TV canta, los celulares son las tablas",
+  "description": "Lotería mexicana multijugador: un jugador crea la sala, cada celular canta y es una tabla",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
