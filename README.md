@@ -68,6 +68,7 @@ Desde la carpeta de NPM ejecuta `docker compose up -d` (puede cortar el proxy un
 
 ```sh
 cp -n .env.ejemplo .env   # y pon tu dominio real en PUBLIC_URL
+chmod 600 .env
 docker compose config --quiet
 docker compose up -d --build
 docker compose ps
@@ -100,6 +101,8 @@ node --test
 Sin Node instalado: `docker run --rm -v "$PWD":/app -v loteria_test_nm:/app/node_modules -w /app node:24-alpine sh -c "npm install && node --test"`.
 
 ## Cómo se juega
+
+Las credenciales se guardan en la pestaña durante la sesión. Para recuperar el control en otro dispositivo, escanea de nuevo el QR privado. Evita compartir fotos del QR.
 
 1. **En la tele** abre `https://tu-servidor/tv.html`. Puede ser el navegador de la Smart TV o una laptop conectada por HDMI (lo más confiable para que se escuche la voz).
 2. **Cada jugador** escanea el código QR con su celular, escribe su nombre y le sale su tabla. Antes de empezar puede tocar "Cambiar de tabla".

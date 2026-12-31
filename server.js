@@ -35,7 +35,7 @@ app.use((req, res, next) => {
     'Referrer-Policy': 'no-referrer',
     'Content-Security-Policy': [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src https://fonts.gstatic.com",
       "img-src 'self' data:",
@@ -365,6 +365,17 @@ io.on('connection', (socket) => {
     attachHost(room);
     ack(cb, { ok: true, code: room.code, hostKey: room.hostKey, state: publicState(room) });
     broadcast(room);
+  });
+
+  // El QR privado viaja solo por el socket del anfitrión, sin caché HTTP.
+  on('host:qr', (_, cb) => {
+    const room = hostRoom();
+    const base = PUBLIC_URL || socket.handshake.headers.origin;
+    if (!room || !base || !allow('control:' + ip, 30, MIN)) return ack(cb, null);
+    const link = `${base}/control.html?sala=${room.code}#key=${room.hostKey}`;
+    QRCode.toDataURL(link, { margin: 2 })
+      .then((url) => ack(cb, hostRoom() === room ? url : null))
+      .catch(() => ack(cb, null));
   });
 
   on('host:start', () => {

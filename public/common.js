@@ -109,3 +109,10 @@ function showNextRound(state) {
   countdownTimer = setInterval(tick, 250);
   tick();
 }
+
+// Eliminar credenciales persistentes de versiones anteriores.
+try {
+  for (const k of Object.keys(localStorage)) {
+    if (k === 'loteria-host' || k === 'loteria-name' || k.startsWith('loteria-token-')) localStorage.removeItem(k);
+  }
+} catch {}
