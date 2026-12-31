@@ -5,57 +5,33 @@
 
   const socket = io({ transports: ['websocket'] });
   let state = null, base = location.origin;
-  let lastCalledCount = -1, lastRound = -1, lastStatus = null, voiceOk = false;
+  let lastCalledCount = -1, lastRound = -1, lastStatus = null;
 
   // ---------- Voz ----------
-  const synth = window.speechSynthesis;
-  let voice = null;
+  const cantor = createCantor();
+  const speak = cantor.speak;
   const voices = $('voices');
-  let preferred = '';
-  try { preferred = localStorage.getItem('loteria-voice') || ''; } catch {}
-  function voiceScore(v) {
-    const quality = /natural|premium|enhanced|neural|mejorada/i.test(v.name);
-    return (quality ? 4 : 0) + (/^es[-_]mx/i.test(v.lang) ? 2 : 0);
-  }
-  function pickVoice() {
-    const list = synth.getVoices().filter(v => /^es([-_]|$)/i.test(v.lang))
-      .sort((a,b) => voiceScore(b) - voiceScore(a));
+  try { cantor.preferred = localStorage.getItem('loteria-voice') || ''; } catch {}
+  cantor.onvoices = () => {
+    const list = cantor.voices;
     voices.replaceChildren(new Option(list.length ? 'Automática · ' + list[0].name : 'Automática', ''));
     for (const v of list) voices.add(new Option(v.name + ' · ' + v.lang, v.voiceURI));
-    voice = list.find(v => v.voiceURI === preferred) || list[0] || null;
-    voices.value = voice?.voiceURI === preferred ? preferred : '';
-  }
-  if (synth) {
-    pickVoice();
-    synth.onvoiceschanged = pickVoice;
+    voices.value = cantor.voice?.voiceURI === cantor.preferred ? cantor.preferred : '';
+  };
+  if (cantor.supported) {
+    cantor.pick();
     voices.onchange = () => {
-      preferred = voices.value;
-      try { localStorage.setItem('loteria-voice', preferred); } catch {}
-      pickVoice();
+      cantor.preferred = voices.value;
+      try { localStorage.setItem('loteria-voice', cantor.preferred); } catch {}
+      cantor.pick();
     };
     $('preview').onclick = () => { unlockVoice(); speak(announcement(CARD_BY_ID[1], state?.settings.verses ?? true)); };
   } else {
     voices.parentElement.textContent = 'Este navegador no admite voz.';
   }
-  function announcement(card, verses) {
-    return verses ? `${card.verse}... ¡${card.name}!` : `¡${card.name}!`;
-  }
-  function speak(text, rate = 0.95) {
-    if (!synth || !voiceOk) return;
-    synth.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = voice ? voice.lang : 'es-MX';
-    if (voice) u.voice = voice;
-    u.rate = rate; u.pitch = 1;
-    u.onerror = e => {
-      if (!['canceled', 'interrupted'].includes(e.error)) toast('No se pudo reproducir la voz. Prueba otra voz.');
-    };
-    synth.speak(u);
-  }
   function unlockVoice() {
-    voiceOk = true;
+    cantor.unlock();
     $('voiceBtn').classList.add('hidden');
-    if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
   }
   $('voiceBtn').onclick = () => { unlockVoice(); speak('¡Listo! La voz está activada.'); };
 
@@ -93,7 +69,7 @@
   });
   socket.on('room:closed', () => {
     socket.disconnect();
-    if (synth) synth.cancel();
+    cantor.stop();
     save(null);
     document.body.innerHTML = '<main style="text-align:center;padding-top:30vh"><h1>Sala cerrada</h1><a class="btn green" href="/tv.html">Crear otra sala</a></main>';
   });
@@ -159,7 +135,7 @@
     const showWin = s.status === 'won' || s.status === 'ended';
     $('winner').classList.toggle('show', showWin);
     if (showWin) renderWinner(s, lastStatus !== s.status);
-    if (inGame && !voiceOk && s.status === 'playing') $('voiceBtn').classList.remove('hidden');
+    if (inGame && !cantor.unlocked && s.status === 'playing') $('voiceBtn').classList.remove('hidden');
     lastStatus = s.status;
   }
 

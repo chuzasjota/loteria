@@ -10,6 +10,46 @@ function cardHTML(id) {
     + `<img class="card-art" src="/cartas/${card.id}.jpg" width="560" height="1003" alt="${card.name}" draggable="false"></picture>`;
 }
 
+// El cantor usa la voz en español del navegador. Los navegadores solo dejan
+// hablar después de que la persona toca la pantalla, por eso hay que desbloquearlo.
+function createCantor() {
+  const synth = window.speechSynthesis;
+  const cantor = { supported: !!synth, unlocked: false, muted: false, voice: null, voices: [], preferred: '', onvoices: null };
+  const score = (v) => (/natural|premium|enhanced|neural|mejorada/i.test(v.name) ? 4 : 0) + (/^es[-_]mx/i.test(v.lang) ? 2 : 0);
+  cantor.pick = () => {
+    if (!synth) return;
+    cantor.voices = synth.getVoices().filter(v => /^es([-_]|$)/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+    cantor.voice = cantor.voices.find(v => v.voiceURI === cantor.preferred) || cantor.voices[0] || null;
+    if (cantor.onvoices) cantor.onvoices();
+  };
+  cantor.unlock = () => {
+    cantor.unlocked = true;
+    if (synth) { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; synth.speak(u); }
+  };
+  cantor.stop = () => { if (synth) synth.cancel(); };
+  cantor.speak = (text, rate = 0.95) => {
+    if (!synth || !cantor.unlocked || cantor.muted) return;
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = cantor.voice ? cantor.voice.lang : 'es-MX';
+    if (cantor.voice) u.voice = cantor.voice;
+    u.rate = rate; u.pitch = 1;
+    // El aviso sale una vez; repetirlo en cada carta no ayuda.
+    u.onerror = e => {
+      if (['canceled', 'interrupted'].includes(e.error) || cantor.failed) return;
+      cantor.failed = true;
+      toast('No se pudo reproducir la voz.');
+    };
+    synth.speak(u);
+  };
+  if (synth) synth.onvoiceschanged = cantor.pick;
+  return cantor;
+}
+
+function announcement(card, verses) {
+  return verses ? `${card.verse}... ¡${card.name}!` : `¡${card.name}!`;
+}
+
 function papelPicado(el) {
   const colors = ['#e8453c', '#ff8a1f', '#f4bf1d', '#2fae66', '#13a8a0', '#3a78d4', '#8a56d6', '#e8458f'];
   const n = Math.ceil(window.innerWidth / 70) + 1;

@@ -1,6 +1,8 @@
 # 🎴 Lotería familiar
 
-Lotería mexicana para jugar en reuniones: **la tele es el cantor** (enseña la carta en grande y la canta en voz alta con su verso) y **cada celular es una tabla** (se tocan las cartas para ponerles frijolito y se grita "¡Lotería!" con el botón). El servidor revisa que la lotería sea de verdad.
+Lotería mexicana para jugar con la familia, cada quien desde su celular: **un jugador crea la sala y comparte el enlace**, los demás entran con su nombre y **cada celular canta las cartas** en voz alta con su verso (con botón 🔊/🔇 para silenciarlo). Se tocan las cartas para ponerles frijolito y se grita "¡Lotería!" con el botón. El servidor revisa que la lotería sea de verdad.
+
+No hace falta tele, pero si quieren una pantalla grande se puede seguir usando la tele como cantor (`/tv.html`).
 
 - Hasta 40 jugadores por sala (con 10 va sobrado).
 - Formas de ganar: tabla llena, línea (fila, columna o diagonal), cuatro esquinas, centro, o cualquiera de esas.
@@ -8,7 +10,8 @@ Lotería mexicana para jugar en reuniones: **la tele es el cantor** (enseña la 
 - Modo fácil: en el celular brillan las cartas que ya salieron (bueno para niños y abuelos).
 - Si alguien grita lotería sin tenerla, la tele lo anuncia 😄.
 - Si se bloquea o recarga un celular, el jugador regresa con su misma tabla.
-- Si la tele se desconecta, el juego se pausa solo y sigue cuando la tele regresa.
+- Si el anfitrión se desconecta más de 30 segundos, otro jugador conectado se vuelve anfitrión.
+- Si se desconectan todos (o la tele, en salas creadas desde la tele), el juego se pausa solo y sigue cuando alguien regresa.
 - Control remoto opcional desde un celular, para no andar con el control de la tele.
 
 ## Requisitos
@@ -104,18 +107,22 @@ Sin Node instalado: `docker run --rm -v "$PWD":/app -v loteria_test_nm:/app/node
 
 Las credenciales se guardan en la pestaña durante la sesión. Para recuperar el control en otro dispositivo, escanea de nuevo el QR privado. Evita compartir fotos del QR.
 
-1. **En la tele** abre `https://tu-servidor/tv.html`. Puede ser el navegador de la Smart TV o una laptop conectada por HDMI (lo más confiable para que se escuche la voz).
-2. **Cada jugador** escanea el código QR con su celular, escribe su nombre y le sale su tabla. Antes de empezar puede tocar "Cambiar de tabla".
-3. Elige en la tele cómo se gana y la velocidad, y dale **¡Empezar!**
-4. Cuando cantan una carta que tienes, tócala para ponerle frijolito. Si te equivocas, tócala otra vez para quitarlo.
-5. Cuando completes la figura, el botón **¡LOTERÍA!** empieza a latir: ¡apriétalo!
-6. Al final puedes jugar otra ronda con las mismas tablas o con tablas nuevas. La tele lleva el marcador de quién va ganando.
+1. **El anfitrión** abre `https://tu-servidor/`, escribe su nombre y toca **Crear sala**.
+2. Toca **📨 Invitar** para mandar el enlace por WhatsApp (o enseña el QR o el código de 4 letras).
+3. **Cada jugador** abre el enlace, escribe su nombre y le sale su tabla. Antes de empezar puede tocar "Cambiar de tabla".
+4. El anfitrión elige cómo se gana y la velocidad, y le da **¡Empezar!** Durante el juego puede pausar, pasar a la siguiente carta o terminar la ronda.
+5. Cada celular canta las cartas. Con el botón 🔊 de arriba se silencia (o se vuelve a activar) solo en ese celular.
+6. Cuando cantan una carta que tienes, tócala para ponerle frijolito. Si te equivocas, tócala otra vez para quitarlo.
+7. Cuando completes la figura, el botón **¡LOTERÍA!** empieza a latir: ¡apriétalo!
+8. Al final cada quien elige si conserva su tabla o la cambia, y la siguiente ronda empieza sola.
 
-Atajos en la tele (con teclado): **espacio** para pausar o seguir, **flecha derecha** para la siguiente carta.
+### Con la tele como cantor (opcional)
+
+Abre `https://tu-servidor/tv.html` en la Smart TV o en una laptop conectada por HDMI. La tele crea su propia sala, enseña el QR y canta las cartas; los celulares se unen igual. Si los celulares también suenan, silencien con 🔇. Atajos en la tele (con teclado): **espacio** para pausar o seguir, **flecha derecha** para la siguiente carta.
 
 ## Consejos
 
-- **La voz**: la tele usa la voz en español del navegador. Funciona bien en Chrome y Edge en computadora. Algunos navegadores de Smart TV no tienen voz; ahí conviene usar una laptop conectada a la tele. Si la tele se recarga en medio del juego, aparece un botón "🔊 Activar la voz".
+- **La voz**: se usa la voz en español del navegador. Los navegadores solo dejan hablar después de tocar la pantalla: si recargas a media partida, toca cualquier parte (o el botón 🔇) para que vuelva a sonar. En el iPhone revisa que el interruptor de silencio no esté activado. Algunos navegadores de Smart TV no tienen voz; ahí conviene usar una laptop conectada a la tele.
 - **Pantalla del celular**: el juego intenta evitar que la pantalla se apague. Si alguien se sale y vuelve a entrar, conserva su tabla.
 - **"Nueva sala"** en la tele crea un código nuevo (los jugadores tienen que volver a entrar).
 - Las salas que nadie usa se borran solas después de 12 horas. Si reinicias el servidor o reconstruyes la imagen, se pierden las salas abiertas.
@@ -123,7 +130,7 @@ Atajos en la tele (con teclado): **espacio** para pausar o seguir, **flecha dere
 ## Archivos
 
 - `server.js`: servidor (Express + Socket.IO); aquí viven las reglas y la baraja.
-- `public/tv.html`: pantalla de la tele (cantor).
-- `public/index.html`: tabla del jugador en el celular.
+- `public/index.html`: el celular de cada jugador: crear o unirse a una sala, la tabla y, para el anfitrión, los controles del juego.
+- `public/tv.html`: pantalla de la tele (cantor opcional).
 - `public/control.html`: control remoto para quien maneja el juego.
 - `public/cards.js`: las 54 cartas con sus versos. Puedes cambiar los dibujos (emojis), los colores o los versos aquí.

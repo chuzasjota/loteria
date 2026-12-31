@@ -1,6 +1,7 @@
 'use strict';
 // Lotería familiar — servidor de juego en tiempo real.
-// La TV abre /tv.html (cantor), los jugadores abren / desde su celular.
+// Un jugador crea la sala desde / y comparte el enlace; cada celular canta las cartas.
+// La TV (/tv.html) sigue disponible como cantor opcional.
 
 const express = require('express');
 const http = require('http');
@@ -19,6 +20,8 @@ const MAX_CONN_PER_IP = Number(process.env.MAX_CONN_PER_IP) || 100;
 // Detrás de un proxy (Nginx Proxy Manager) la IP real llega en X-Forwarded-For.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
 const ROOM_TTL_MS = 12 * 60 * 60 * 1000;
+// Tiempo que se espera a que el anfitrión regrese antes de pasarle la sala a otro jugador.
+const HOST_GRACE_MS = Number(process.env.HOST_GRACE_MS) || 30 * 1000;
 
 const app = express();
 const server = http.createServer(app);
@@ -51,6 +54,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
   extensions: ['html'],
   setHeaders: (res, file) => {
     if (/\.(jpg|webp|png)$/.test(file)) res.set('Cache-Control', 'public, max-age=604800');
+    // Que los celulares no se queden con una versión vieja del juego después de actualizar.
+    else if (/\.(html|js|css)$/.test(file)) res.set('Cache-Control', 'no-cache');
   },
 }));
 app.get('/api/config', (req, res) => res.json({ publicUrl: PUBLIC_URL }));
@@ -151,6 +156,8 @@ function createRoom() {
     timer: null,
     bcastTimer: null,
     hostSockets: new Set(),
+    hostPlayerId: null, // si la sala la creó un jugador, él es el anfitrión
+    hostTimer: null,
     lastActivity: Date.now(),
   };
   rooms.set(room.code, room);
@@ -160,6 +167,7 @@ function createRoom() {
 function publicState(room) {
   return {
     code: room.code,
+    hostId: room.hostPlayerId,
     status: room.status,
     settings: room.settings,
     modeName: rules.names[room.settings.mode],
@@ -211,12 +219,48 @@ function callNext(room) {
   broadcast(room);
 }
 
+const anyoneOnline = (room) => [...room.players.values()].some((p) => p.sockets.size);
+
+// Sin quien cante (la tele, o nadie conectado en una sala de jugadores) se pausa
+// solo y sigue cuando regresa alguien.
+function autoPause(room) {
+  if (room.status !== 'playing') return;
+  clearTimer(room);
+  room.status = 'paused';
+  room.autoPaused = true;
+  broadcast(room);
+}
+function autoResume(room) {
+  if (!room.autoPaused || room.status !== 'paused') return;
+  room.autoPaused = false;
+  room.status = 'playing';
+  schedule(room, 2500);
+}
+
+// Si el anfitrión se va, otro jugador conectado toma su lugar para que la sala no se atore.
+function checkHost(room) {
+  const host = room.players.get(room.hostPlayerId);
+  if (!host || host.sockets.size) {
+    clearTimeout(room.hostTimer);
+    room.hostTimer = null;
+    return;
+  }
+  if (room.hostTimer) return;
+  room.hostTimer = setTimeout(() => {
+    room.hostTimer = null;
+    const next = [...room.players.values()].find((p) => p.sockets.size);
+    if (!next || rooms.get(room.code) !== room) return;
+    room.hostPlayerId = next.id;
+    broadcast(room);
+  }, HOST_GRACE_MS);
+}
+
 // Solo una elección explícita inicia la cuenta. Sin anfitrión o jugadores
 // conectados se suspende el arranque y se conservan las preferencias.
 function updateNextRound(room) {
   if (!['won', 'ended'].includes(room.status)) return;
   const online = [...room.players.values()].filter(p => p.sockets.size);
-  if (!room.hostSockets.size || !online.some(p => p.choice)) {
+  if (!(room.hostSockets.size || room.hostPlayerId) || !online.some(p => p.choice)) {
     clearTimer(room);
     room.nextRoundAt = null;
     return;
@@ -286,16 +330,19 @@ io.on('connection', (socket) => {
     }
   });
 
-  const hostRoom = () => {
-    const d = socket.data;
-    return d && d.role === 'host' ? rooms.get(d.code) : null;
-  };
   const playerCtx = () => {
     const d = socket.data;
     if (!d || d.role !== 'player') return null;
     const room = rooms.get(d.code);
     const player = room && room.players.get(d.playerId);
     return player ? { room, player } : null;
+  };
+  // Anfitrión: la tele o el control con la llave, o el jugador que creó la sala.
+  const hostRoom = () => {
+    const d = socket.data;
+    if (d && d.role === 'host') return rooms.get(d.code) || null;
+    const ctx = playerCtx();
+    return ctx && ctx.room.hostPlayerId === ctx.player.id ? ctx.room : null;
   };
 
   // Saca al socket de la sala y el rol que tenía antes (al desconectarse o al cambiar de sala).
@@ -312,19 +359,16 @@ io.on('connection', (socket) => {
         updateNextRound(room);
         broadcast(room);
       }
-      if (room.hostSockets.size === 0 && room.status === 'playing') {
-        // Sin tele no hay cantor: se pausa solo y sigue cuando la tele regrese.
-        clearTimer(room);
-        room.status = 'paused';
-        room.autoPaused = true;
-        broadcast(room);
-      }
+      // Sin tele no hay cantor, salvo que la sala sea de jugadores.
+      if (room.hostSockets.size === 0 && !room.hostPlayerId) autoPause(room);
     } else if (d.role === 'player') {
       socket.leave(`p:${d.playerId}`);
       const p = room.players.get(d.playerId);
       if (p) {
         p.sockets.delete(socket.id);
         updateNextRound(room);
+        checkHost(room);
+        if (room.hostPlayerId && !anyoneOnline(room)) autoPause(room);
         broadcastSoon(room);
       }
     }
@@ -339,11 +383,31 @@ io.on('connection', (socket) => {
     socket.join(`room:${room.code}`);
     socket.join(`host:${room.code}`);
     room.lastActivity = Date.now();
-    if (room.autoPaused && room.status === 'paused') {
-      room.autoPaused = false;
-      room.status = 'playing';
-      schedule(room, 2500);
-    }
+    autoResume(room);
+  }
+
+  function newPlayer(room, rawName) {
+    let name = cleanName(rawName);
+    const taken = new Set([...room.players.values()].map((p) => p.name.toLowerCase()));
+    let n = 2;
+    const base = name;
+    while (taken.has(name.toLowerCase())) name = `${base} ${n++}`;
+    const player = { id: newId(), token: newToken(), name, tabla: newTabla(), marks: new Set(), wins: 0, sockets: new Set() };
+    room.players.set(player.id, player);
+    return player;
+  }
+
+  function attachPlayer(room, player) {
+    const d = socket.data;
+    if (d?.role !== 'player' || d.code !== room.code || d.playerId !== player.id) leave();
+    socket.data = { role: 'player', code: room.code, playerId: player.id };
+    player.sockets.add(socket.id);
+    updateNextRound(room);
+    checkHost(room);
+    socket.join(`room:${room.code}`);
+    socket.join(`p:${player.id}`);
+    room.lastActivity = Date.now();
+    if (room.hostPlayerId) autoResume(room);
   }
 
   // --- Anfitrión (TV o control remoto) ---
@@ -414,6 +478,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     clearTimer(room);
     clearTimeout(room.bcastTimer);
+    clearTimeout(room.hostTimer);
     rooms.delete(room.code);
     const channel = 'room:' + room.code;
     io.to(channel).emit('room:closed');
@@ -450,7 +515,7 @@ io.on('connection', (socket) => {
   on('host:kick', (msg) => {
     const room = hostRoom();
     const p = room && room.players.get(msg?.playerId);
-    if (!p) return;
+    if (!p || p.id === room.hostPlayerId) return;
     io.to(`p:${p.id}`).emit('kicked');
     for (const sid of p.sockets) {
       const s = io.sockets.sockets.get(sid);
@@ -465,37 +530,36 @@ io.on('connection', (socket) => {
   });
 
   // --- Jugadores ---
+  // Quien crea la sala entra como jugador y queda de anfitrión: no hace falta tele.
+  on('player:create', (msg, cb) => {
+    if (!cleanName(msg?.name)) return ack(cb, { ok: false, error: 'Escribe tu nombre.' });
+    if (rooms.size >= MAX_ROOMS) return ack(cb, { ok: false, error: 'El servidor está lleno. Intenta más tarde.' });
+    if (!allow(`create:${ip}`, 10, 60 * MIN)) return ack(cb, { ok: false, error: TOO_MANY });
+    const room = createRoom();
+    const player = newPlayer(room, msg.name);
+    room.hostPlayerId = player.id;
+    attachPlayer(room, player);
+    ack(cb, { ok: true, token: player.token, me: meState(player), state: publicState(room) });
+  });
+
   on('player:join', (msg, cb) => {
     if (limited(`fail:${ip}`, 30)) return ack(cb, { ok: false, error: TOO_MANY });
     const code = String(msg?.code || '').toUpperCase().trim();
     const room = rooms.get(code);
     if (!room) {
       hit(`fail:${ip}`, 10 * MIN);
-      return ack(cb, { ok: false, error: 'No existe esa sala. Revisa el código que aparece en la tele.' });
+      return ack(cb, { ok: false, error: 'No existe esa sala. Revisa el código.' });
     }
 
     // El token es secreto; el id de jugador es público y no sirve para entrar.
     let player = msg?.token ? [...room.players.values()].find((p) => sameSecret(msg.token, p.token)) : null;
     if (!player) {
-      let name = cleanName(msg?.name);
-      if (!name) return ack(cb, { ok: false, error: 'Escribe tu nombre.' });
+      if (!cleanName(msg?.name)) return ack(cb, { ok: false, error: 'Escribe tu nombre.' });
       if (room.players.size >= MAX_PLAYERS) return ack(cb, { ok: false, error: 'La sala está llena.' });
-      const taken = new Set([...room.players.values()].map((p) => p.name.toLowerCase()));
-      let n = 2;
-      const base = name;
-      while (taken.has(name.toLowerCase())) name = `${base} ${n++}`;
-      player = { id: newId(), token: newToken(), name, tabla: newTabla(), marks: new Set(), wins: 0, sockets: new Set() };
-      room.players.set(player.id, player);
+      player = newPlayer(room, msg.name);
     }
 
-    const d = socket.data;
-    if (d?.role !== 'player' || d.code !== code || d.playerId !== player.id) leave();
-    socket.data = { role: 'player', code, playerId: player.id };
-    player.sockets.add(socket.id);
-    updateNextRound(room);
-    socket.join(`room:${code}`);
-    socket.join(`p:${player.id}`);
-    room.lastActivity = Date.now();
+    attachPlayer(room, player);
     ack(cb, { ok: true, token: player.token, me: meState(player), state: publicState(room) });
     broadcast(room);
   });
@@ -576,6 +640,7 @@ setInterval(() => {
     const anyone = room.hostSockets.size > 0 || [...room.players.values()].some((p) => p.sockets.size > 0);
     if (!anyone && now - room.lastActivity > ROOM_TTL_MS) {
       clearTimer(room);
+      clearTimeout(room.hostTimer);
       rooms.delete(code);
     }
   }
@@ -584,6 +649,6 @@ setInterval(() => {
 
 server.listen(PORT, () => {
   console.log(`🎴 Lotería lista en http://localhost:${PORT}`);
-  console.log(`   Tele (cantor):  http://localhost:${PORT}/tv.html`);
+  console.log(`   Tele (cantor opcional):  http://localhost:${PORT}/tv.html`);
   if (PUBLIC_URL) console.log(`   URL pública:    ${PUBLIC_URL}`);
 });
